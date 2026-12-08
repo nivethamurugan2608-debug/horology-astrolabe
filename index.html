@@ -17,12 +17,20 @@
     <header class="hud-bar" aria-live="polite">
       <div class="hud-group hud-left">
         <div class="hud-stat">
-          <span class="hud-label">SCORE</span>
-          <span class="hud-value" id="hudScore">0</span>
+          <span class="hud-label">WATCH</span>
+          <span class="hud-value accent-gold" id="hudLevel">1/5</span>
         </div>
         <div class="hud-stat">
-          <span class="hud-label">CADENCE</span>
-          <span class="hud-value accent-gold" id="hudCombo">1x</span>
+          <span class="hud-label">DAWN</span>
+          <span class="hud-value" id="hudDawn">0:45</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">ALIGNED</span>
+          <span class="hud-value" id="hudAligned">0/2</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">SCORE</span>
+          <span class="hud-value" id="hudScore">0</span>
         </div>
         <div class="hud-stat hud-best-wrap">
           <span class="hud-label">BEST</span>
@@ -41,7 +49,7 @@
           id="btnPulse"
           disabled
           aria-label="Trigger Chrono-Pulse"
-          title="Chrono-Pulse (Click or Space)"
+          title="Chrono-Pulse (Space or Pulse button)"
         >
           <span class="pulse-fill" id="pulseFill"></span>
           <span class="pulse-text" id="pulseText">PULSE 0%</span>
@@ -67,40 +75,41 @@
       </div>
     </header>
 
+    <!-- Title Screen -->
     <section class="overlay-backdrop" id="startOverlay" aria-modal="true" role="dialog">
       <div class="overlay-card">
         <p class="eyebrow">CELESTIAL HOROLOGY</p>
         <h1 class="game-title">The Last Bearing</h1>
         <p class="game-subtitle">
-          Align the brass escapement to seat falling starlight bearings and deflect rust cinders before the central jewel fails.
+          Rotate each brass astrolabe ring to lock its jewel onto its target bearing before dawn breaks and tidal surges shatter the seals.
         </p>
 
         <div class="legend-grid" aria-label="Mechanics guide">
           <div class="legend-item">
             <span class="swatch swatch-gold"></span>
             <div>
-              <strong>Seat Bearings</strong>
-              <span>Catch gold &amp; sapphire jewels inside the glowing notch.</span>
+              <strong>Align Target Bearings</strong>
+              <span>Drag any ring (or use W/S &amp; A/D) to seat its brass jewel inside the glowing socket.</span>
             </div>
           </div>
           <div class="legend-item">
             <span class="swatch swatch-cinder"></span>
             <div>
-              <strong>Deflect Cinders</strong>
-              <span>Block corroded shards with the solid brass rim.</span>
+              <strong>Resist Tide &amp; Cinders</strong>
+              <span>Water surges drift unlocked rings; incoming cinders recoil springs and crack seals.</span>
             </div>
           </div>
           <div class="legend-item">
             <span class="swatch swatch-cyan"></span>
             <div>
               <strong>Chrono-Pulse</strong>
-              <span>Charge the mainspring, then tap Pulse, click, or press Space.</span>
+              <span>When charged, trigger Pulse (Space or button) to purge cinders and calm the tide.</span>
             </div>
           </div>
         </div>
 
         <p class="controls-hint">
-          Aim: Mouse, Touch Drag, or A / D &bull; Pulse: Click, Space, or Pulse Button
+          Drag Ring or W/S + A/D &bull; Pulse: Space / Button &bull; Pause: P
         </p>
 
         <button type="button" class="primary-btn" id="btnStart">
@@ -109,6 +118,7 @@
       </div>
     </section>
 
+    <!-- Pause Overlay -->
     <section class="overlay-backdrop hidden" id="pauseOverlay" aria-modal="true" role="dialog">
       <div class="overlay-card compact-card">
         <p class="eyebrow">ESCAPEMENT LOCKED</p>
@@ -121,32 +131,105 @@
       </div>
     </section>
 
-    <section class="overlay-backdrop hidden" id="gameOverOverlay" aria-modal="true" role="dialog">
+    <!-- Level Complete Overlay -->
+    <section class="overlay-backdrop hidden" id="levelCompleteOverlay" aria-modal="true" role="dialog">
       <div class="overlay-card compact-card">
-        <p class="eyebrow">MAINSPRING FRACTURED</p>
-        <h2 class="overlay-heading">The Bearing Ceased</h2>
+        <p class="eyebrow" id="levelCompleteEyebrow">WATCH CALIBRATED</p>
+        <h2 class="overlay-heading" id="levelCompleteTitle">Watch Complete</h2>
+        <p class="game-subtitle" id="levelCompleteSubtitle">
+          All bearings seated ahead of dawn.
+        </p>
 
         <div class="summary-grid">
+          <div class="summary-stat">
+            <span class="hud-label">TIME LEFT</span>
+            <strong class="accent-cyan" id="levelCompleteTimeLeft">0:00</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="hud-label">DAWN BONUS</span>
+            <strong class="accent-gold" id="levelCompleteBonus">+0</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="hud-label">ELAPSED</span>
+            <strong id="levelCompleteElapsed">0.0s</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="hud-label">TOTAL SCORE</span>
+            <strong id="levelCompleteScore">0</strong>
+          </div>
+        </div>
+
+        <div class="overlay-actions">
+          <button type="button" class="primary-btn" id="btnNextLevel">NEXT WATCH</button>
+          <button type="button" class="secondary-btn" id="btnRestartFromLevel">RESTART</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section class="overlay-backdrop hidden" id="gameOverOverlay" aria-modal="true" role="dialog">
+      <div class="overlay-card compact-card">
+        <p class="eyebrow">CALIBRATION FAILED</p>
+        <h2 class="overlay-heading" id="gameOverTitle">The Bearing Ceased</h2>
+        <p class="game-subtitle" id="gameOverReason">
+          The astrolabe lost alignment before dawn.
+        </p>
+
+        <div class="summary-grid">
+          <div class="summary-stat">
+            <span class="hud-label">WATCH REACHED</span>
+            <strong id="finalLevel">1/5</strong>
+          </div>
           <div class="summary-stat">
             <span class="hud-label">FINAL SCORE</span>
             <strong id="finalScore">0</strong>
           </div>
           <div class="summary-stat">
-            <span class="hud-label">BEST</span>
+            <span class="hud-label">ELAPSED</span>
+            <strong id="finalElapsed">0.0s</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="hud-label">BEST SCORE</span>
             <strong class="accent-gold" id="finalBest">0</strong>
-          </div>
-          <div class="summary-stat">
-            <span class="hud-label">SEATED</span>
-            <strong id="finalSeated">0</strong>
-          </div>
-          <div class="summary-stat">
-            <span class="hud-label">MAX CADENCE</span>
-            <strong id="finalMaxCombo">1x</strong>
           </div>
         </div>
 
         <div class="overlay-actions">
           <button type="button" class="primary-btn" id="btnRestart">RECALIBRATE</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Final Victory Overlay -->
+    <section class="overlay-backdrop hidden" id="victoryOverlay" aria-modal="true" role="dialog">
+      <div class="overlay-card compact-card victory-card">
+        <p class="eyebrow">SOLSTICE CONJUNCTION COMPLETE</p>
+        <h2 class="overlay-heading">Dawn Held True</h2>
+        <p class="game-subtitle">
+          Every bearing locked in harmony as the first light of dawn broke over the observatory.
+        </p>
+
+        <div class="summary-grid">
+          <div class="summary-stat">
+            <span class="hud-label">FINAL SCORE</span>
+            <strong class="accent-gold" id="victoryScore">0</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="hud-label">BEST SCORE</span>
+            <strong id="victoryBest">0</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="hud-label">TOTAL TIME</span>
+            <strong id="victoryElapsed">0.0s</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="hud-label">SEALS INTACT</span>
+            <strong class="accent-cyan" id="victorySeals">5/5</strong>
+          </div>
+        </div>
+
+        <div class="overlay-actions">
+          <button type="button" class="primary-btn" id="btnPlayAgain">PLAY AGAIN</button>
         </div>
       </div>
     </section>

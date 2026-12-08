@@ -107,6 +107,15 @@ body {
   color: var(--brass-bright);
 }
 
+.accent-cyan {
+  color: var(--cyan-glow);
+}
+
+.dawn-urgent {
+  color: var(--ruby-alert);
+  text-shadow: 0 0 10px rgba(244, 91, 105, 0.5);
+}
+
 .hud-seals {
   display: flex;
   align-items: center;
@@ -219,7 +228,12 @@ body {
 }
 
 .compact-card {
-  width: min(370px, 100%);
+  width: min(390px, 100%);
+}
+
+.victory-card {
+  border-color: rgba(79, 209, 255, 0.56);
+  box-shadow: var(--shadow-card), 0 0 42px rgba(79, 209, 255, 0.18), inset 0 0 0 1px rgba(242, 207, 126, 0.14);
 }
 
 .eyebrow {
@@ -381,7 +395,7 @@ body {
 }
 
 /* Mobile adaptation */
-@media (max-width: 640px) {
+@media (max-width: 700px) {
   .hud-bar {
     flex-wrap: wrap;
     gap: 8px;
@@ -389,8 +403,16 @@ body {
   }
 
   .hud-left {
-    padding: 5px 11px;
-    gap: 9px;
+    padding: 5px 10px;
+    gap: 8px;
+  }
+
+  .hud-stat {
+    min-width: 36px;
+  }
+
+  .hud-value {
+    font-size: 0.9rem;
   }
 
   .hud-best-wrap {

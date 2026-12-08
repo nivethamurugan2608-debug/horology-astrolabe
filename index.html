@@ -119,9 +119,14 @@
           Drag Ring or W/S + A/D &bull; Shift / Q,E / FINE: Precision &bull; Space: Release &bull; C: Pulse
         </p>
 
-        <button type="button" class="primary-btn" id="btnStart">
-          WIND THE ASTROLABE
-        </button>
+        <div class="overlay-actions">
+          <button type="button" class="primary-btn" id="btnStart">
+            WIND THE ASTROLABE
+          </button>
+          <button type="button" class="secondary-btn hidden" id="btnContinue">
+            CONTINUE WATCH
+          </button>
+        </div>
       </div>
     </section>
 
@@ -147,30 +152,38 @@
           All bearings seated ahead of dawn.
         </p>
 
-        <div class="summary-grid">
-          <div class="summary-stat">
-            <span class="hud-label">TIME LEFT</span>
-            <strong class="accent-cyan" id="levelCompleteTimeLeft">0:00</strong>
+          <div class="summary-grid summary-grid-6">
+            <div class="summary-stat">
+              <span class="hud-label">TIME LEFT</span>
+              <strong class="accent-cyan" id="levelCompleteTimeLeft">0:00</strong>
+            </div>
+            <div class="summary-stat">
+              <span class="hud-label">SPEED BONUS</span>
+              <strong class="accent-gold" id="levelCompleteBonus">+0</strong>
+            </div>
+            <div class="summary-stat">
+              <span class="hud-label">CLEAN BONUS</span>
+              <strong class="accent-cyan" id="levelCompleteCleanBonus">+0</strong>
+            </div>
+            <div class="summary-stat">
+              <span class="hud-label">AVG ACCURACY</span>
+              <strong id="levelCompleteAccuracy">100%</strong>
+            </div>
+            <div class="summary-stat">
+              <span class="hud-label">PENALTIES</span>
+              <strong class="accent-ruby" id="levelCompletePenalties">0</strong>
+            </div>
+            <div class="summary-stat">
+              <span class="hud-label">TOTAL SCORE</span>
+              <strong id="levelCompleteScore">0</strong>
+            </div>
           </div>
-          <div class="summary-stat">
-            <span class="hud-label">DAWN BONUS</span>
-            <strong class="accent-gold" id="levelCompleteBonus">+0</strong>
-          </div>
-          <div class="summary-stat">
-            <span class="hud-label">ELAPSED</span>
-            <strong id="levelCompleteElapsed">0.0s</strong>
-          </div>
-          <div class="summary-stat">
-            <span class="hud-label">TOTAL SCORE</span>
-            <strong id="levelCompleteScore">0</strong>
-          </div>
-        </div>
 
-        <div class="overlay-actions">
-          <button type="button" class="primary-btn" id="btnNextLevel">NEXT WATCH</button>
-          <button type="button" class="secondary-btn" id="btnRestartFromLevel">RESTART</button>
+          <div class="overlay-actions">
+            <button type="button" class="primary-btn" id="btnNextLevel">NEXT WATCH</button>
+            <button type="button" class="secondary-btn" id="btnRestartFromLevel">RESTART</button>
+          </div>
         </div>
-      </div>
     </section>
 
     <!-- Game Over Overlay -->
@@ -216,30 +229,43 @@
           Every bearing locked in harmony as the first light of dawn broke over the observatory.
         </p>
 
-        <div class="summary-grid">
-          <div class="summary-stat">
-            <span class="hud-label">FINAL SCORE</span>
-            <strong class="accent-gold" id="victoryScore">0</strong>
+          <div class="summary-grid summary-grid-6">
+            <div class="summary-stat">
+              <span class="hud-label">FINAL SCORE</span>
+              <strong class="accent-gold" id="victoryScore">0</strong>
+            </div>
+            <div class="summary-stat">
+              <span class="hud-label">BEST SCORE</span>
+              <strong id="victoryBest">0</strong>
+            </div>
+            <div class="summary-stat">
+              <span class="hud-label">TOTAL TIME</span>
+              <strong id="victoryElapsed">0.0s</strong>
+            </div>
+            <div class="summary-stat">
+              <span class="hud-label">SEALS INTACT</span>
+              <strong class="accent-cyan" id="victorySeals">5/5</strong>
+            </div>
+            <div class="summary-stat">
+              <span class="hud-label">AVG ACCURACY</span>
+              <strong id="victoryAccuracy">100%</strong>
+            </div>
+            <div class="summary-stat">
+              <span class="hud-label">PENALTIES</span>
+              <strong class="accent-ruby" id="victoryPenalties">0</strong>
+            </div>
           </div>
-          <div class="summary-stat">
-            <span class="hud-label">BEST SCORE</span>
-            <strong id="victoryBest">0</strong>
-          </div>
-          <div class="summary-stat">
-            <span class="hud-label">TOTAL TIME</span>
-            <strong id="victoryElapsed">0.0s</strong>
-          </div>
-          <div class="summary-stat">
-            <span class="hud-label">SEALS INTACT</span>
-            <strong class="accent-cyan" id="victorySeals">5/5</strong>
-          </div>
-        </div>
 
-        <div class="overlay-actions">
-          <button type="button" class="primary-btn" id="btnPlayAgain">PLAY AGAIN</button>
+          <div class="overlay-actions">
+            <button type="button" class="primary-btn" id="btnPlayAgain">PLAY AGAIN</button>
+          </div>
         </div>
-      </div>
     </section>
+
+    <aside class="level-briefing hidden" id="levelBriefing" aria-live="polite">
+      <div class="briefing-title" id="briefingTitle">WATCH 1 — THE WAKING GEAR</div>
+      <div class="briefing-text" id="briefingText">Lock both star-bearings.</div>
+    </aside>
 
     <footer class="play-footer" id="playFooter" aria-live="polite">
       <div class="footer-telemetry-row">

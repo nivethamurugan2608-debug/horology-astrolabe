@@ -1232,6 +1232,7 @@
     const baseDeg = isFine ? 1.5 : 6;
     const stepRad = ((baseDeg * Math.PI) / 180) * access.factor;
     state.ringAngles[idx] = normalizeAngle(state.ringAngles[idx] + direction * stepRad);
+    recomputeAlignmentSummary();
     syncHUD();
   }
 
@@ -1390,6 +1391,7 @@
     button.addEventListener("keydown", (event) => {
       if (event.key === " " || event.key === "Enter") {
         event.preventDefault();
+        event.stopPropagation();
         nudgeActiveRing(dir, false);
       }
     });
@@ -1685,7 +1687,7 @@
     }
 
     if (alignedIndices.length > 0) {
-      state.collisionCooldowns.release = 0.25;
+      state.collisionCooldowns.release = 0.06;
       state.triangulationState.rejectedTimer = 0;
       state.triangulationState.successTimer = 0.75;
 

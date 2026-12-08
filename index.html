@@ -1,15 +1,15 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
-  <meta
-    name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
-  />
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#070b14" />
   <title>The Last Bearing</title>
   <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
   <main class="game-shell" aria-label="The Last Bearing Game">
     <canvas id="gameCanvas" aria-label="Astrolabe game canvas"></canvas>
@@ -33,8 +33,12 @@
           <span class="hud-value" id="hudAligned">0/2</span>
         </div>
         <div class="hud-stat">
-          <span class="hud-label">TIDE</span>
-          <span class="hud-value accent-cyan" id="hudWaterState">RISING</span>
+          <span class="hud-label">TIDE (10s)</span>
+          <span class="hud-value accent-cyan" id="hudWaterState">LOW EBB 10s</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">NEXT SURGE</span>
+          <span class="hud-value" id="hudNextSurge">20s</span>
         </div>
         <div class="hud-stat">
           <span class="hud-label">SCORE</span>
@@ -54,52 +58,23 @@
       </div>
 
       <div class="hud-group hud-right">
-        <button
-          type="button"
-          class="hud-btn icon-btn"
-          id="btnPrecision"
-          aria-pressed="false"
-          aria-label="Toggle precise rotation"
-          title="Toggle Fine / Fast Rotation (Shift or F)"
-        >
+        <button type="button" class="hud-btn icon-btn" id="btnPrecision" aria-pressed="false"
+          aria-label="Toggle precise rotation" title="Toggle Fine / Fast Rotation (Shift or F)">
           FAST
         </button>
-        <button
-          type="button"
-          class="hud-btn release-btn"
-          id="btnRelease"
-          aria-label="Release escapement to lock aligned rings"
-          title="Escapement Release (Space or Enter)"
-        >
+        <button type="button" class="hud-btn release-btn" id="btnRelease"
+          aria-label="Release escapement to lock aligned rings" title="Escapement Release (Space or Enter)">
           RELEASE
         </button>
-        <button
-          type="button"
-          class="hud-btn pulse-btn"
-          id="btnPulse"
-          disabled
-          aria-label="Trigger Chrono-Pulse"
-          title="Chrono-Pulse (C or Pulse button)"
-        >
+        <button type="button" class="hud-btn pulse-btn" id="btnPulse" disabled aria-label="Trigger Chrono-Pulse"
+          title="Chrono-Pulse (C or Pulse button)">
           <span class="pulse-fill" id="pulseFill"></span>
           <span class="pulse-text" id="pulseText">PULSE 0%</span>
         </button>
-        <button
-          type="button"
-          class="hud-btn icon-btn"
-          id="btnMute"
-          aria-label="Toggle sound"
-          title="Mute / Unmute (M)"
-        >
+        <button type="button" class="hud-btn icon-btn" id="btnMute" aria-label="Toggle sound" title="Mute / Unmute (M)">
           SFX ON
         </button>
-        <button
-          type="button"
-          class="hud-btn icon-btn"
-          id="btnPause"
-          aria-label="Pause game"
-          title="Pause (P)"
-        >
+        <button type="button" class="hud-btn icon-btn" id="btnPause" aria-label="Pause game" title="Pause (P)">
           PAUSE
         </button>
       </div>
@@ -111,7 +86,8 @@
         <p class="eyebrow">CELESTIAL HOROLOGY</p>
         <h1 class="game-title">The Last Bearing</h1>
         <p class="game-subtitle">
-          Rotate each brass astrolabe ring to lock its jewel onto its target bearing before dawn breaks and tidal surges shatter the seals.
+          Rotate each brass astrolabe ring to lock its jewel onto its target bearing before dawn breaks and tidal surges
+          shatter the seals.
         </p>
 
         <div class="legend-grid" aria-label="Mechanics guide">
@@ -119,7 +95,8 @@
             <span class="swatch swatch-gold"></span>
             <div>
               <strong>Align &amp; Release Escapement</strong>
-              <span>Rotate each ring onto its target bearing, then press Space / Release when triangulation lights up.</span>
+              <span>Rotate each ring onto its target bearing, then press Space / Release when triangulation lights
+                up.</span>
             </div>
           </div>
           <div class="legend-item">
@@ -265,7 +242,10 @@
     </section>
 
     <footer class="play-footer" id="playFooter" aria-live="polite">
-      <div class="ring-status-row" id="hudRingPills" aria-label="Ring alignment status"></div>
+      <div class="footer-telemetry-row">
+        <div class="ring-status-row" id="hudRingPills" aria-label="Ring alignment status"></div>
+        <span class="lever-badge" id="hudLeverState">LEVER CLEAR</span>
+      </div>
       <p class="live-controls-hint" id="liveControlsHint">
         Drag ring or W/S + A/D &bull; Shift / Q,E / FINE: Precise &bull; Space / Release: Lock &bull; C: Pulse
       </p>
@@ -274,4 +254,5 @@
 
   <script src="game.js" defer></script>
 </body>
+
 </html>

@@ -463,11 +463,50 @@ body {
   display: none;
 }
 
+.footer-telemetry-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+
 .ring-status-row {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px;
+}
+
+.lever-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(179, 136, 59, 0.45);
+  background: rgba(16, 27, 45, 0.88);
+  color: var(--brass-bright);
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+}
+
+.lever-badge.submerged {
+  border-color: var(--teal-glow);
+  color: #ccfbf1;
+  background: rgba(15, 118, 110, 0.48);
+  box-shadow: 0 0 12px rgba(45, 212, 191, 0.3);
+}
+
+.lever-badge.blocked {
+  border-color: var(--ruby-alert);
+  color: #fecaca;
+  background: rgba(153, 27, 27, 0.45);
+  box-shadow: 0 0 12px rgba(217, 83, 79, 0.35);
+}
+
+.surge-imminent {
+  color: var(--brass-bright);
 }
 
 .ring-pill {
@@ -562,6 +601,11 @@ body {
 
   .pulse-btn {
     min-width: 84px;
+  }
+
+  .lever-badge {
+    font-size: 0.62rem;
+    padding: 3px 8px;
   }
 
   .live-controls-hint {

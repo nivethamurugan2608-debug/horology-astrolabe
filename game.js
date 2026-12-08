@@ -15,6 +15,35 @@
     CINDER: "cinder",
   };
 
+  const PALETTE = {
+    brassBright: "#e5c579",
+    brass: "#c29848",
+    brassMid: "#9c732e",
+    brassDark: "#5c4115",
+    brassPatina: "#3a280c",
+    steelLight: "#64748b",
+    steel: "#334155",
+    steelDark: "#1b2432",
+    steelDeep: "#0f1520",
+    enamel: "#101b2d",
+    enamelDeep: "#09101c",
+    enamelIvory: "#f2ead7",
+    tealBright: "#5eead4",
+    teal: "#2dd4bf",
+    tealMid: "#14b8a6",
+    tealDark: "#0f766e",
+    cinder: "#d9534f",
+    cinderGlow: "#f28b73",
+  };
+
+  const MOVEMENT_GEARS = [
+    { xNorm: -0.45, yNorm: 0.34, radiusNorm: 0.2, teeth: 24, ratio: 0.35, material: "brass" },
+    { xNorm: -0.18, yNorm: 0.25, radiusNorm: 0.14, teeth: 18, ratio: -0.5, material: "steel" },
+    { xNorm: 0.37, yNorm: -0.34, radiusNorm: 0.18, teeth: 20, ratio: 0.42, material: "brass" },
+    { xNorm: 0.54, yNorm: -0.13, radiusNorm: 0.11, teeth: 14, ratio: -0.68, material: "steel" },
+    { xNorm: 0.4, yNorm: 0.36, radiusNorm: 0.16, teeth: 18, ratio: 0.48, material: "brass" },
+  ];
+
   const LEVELS = [
     {
       level: 1,
@@ -84,10 +113,14 @@
   const dom = {
     hudLevel: document.getElementById("hudLevel"),
     hudDawn: document.getElementById("hudDawn"),
+    hudTargetBearing: document.getElementById("hudTargetBearing"),
     hudAligned: document.getElementById("hudAligned"),
+    hudWaterState: document.getElementById("hudWaterState"),
     hudScore: document.getElementById("hudScore"),
     hudBest: document.getElementById("hudBest"),
     hudSeals: document.getElementById("hudSeals"),
+    hudRingPills: document.getElementById("hudRingPills"),
+    playFooter: document.getElementById("playFooter"),
     btnPulse: document.getElementById("btnPulse"),
     pulseFill: document.getElementById("pulseFill"),
     pulseText: document.getElementById("pulseText"),
@@ -130,8 +163,8 @@
     dpr: 1,
     centerX: 0,
     centerY: 0,
-    dialRadius: 240,
-    hubRadius: 34,
+    dialRadius: 230,
+    hubRadius: 32,
     ringRadii: [],
   };
 
@@ -162,15 +195,17 @@
     bestScore: loadBestScore(),
     integrity: MAX_INTEGRITY,
     activeRingIndex: 0,
-    pulseCharge: 35,
+    pulseCharge: 40,
     pulseWave: null,
     calmTimer: 0,
     spawnTimer: 1.0,
+    gearClock: 0,
+    escapementPhase: 0,
     outerRingAngle: 0,
     hubSpinAngle: 0,
     screenShake: 0,
     flashAlpha: 0,
-    flashColor: "#f2cf7e",
+    flashColor: PALETTE.brassBright,
     muted: false,
     keys: {
       left: false,
@@ -215,9 +250,9 @@
       stars.push({
         xNorm: Math.random(),
         yNorm: Math.random(),
-        size: 0.6 + Math.random() * 1.6,
+        size: 0.6 + Math.random() * 1.5,
         alpha: 0.25 + Math.random() * 0.65,
-        twinkleSpeed: 0.8 + Math.random() * 2.2,
+        twinkleSpeed: 0.9 + Math.random() * 2.1,
         phase: Math.random() * TAU,
       });
     }
@@ -233,9 +268,18 @@
     }
   }
 
+  function buildRingPills(ringCount) {
+    dom.hudRingPills.innerHTML = "";
+    for (let i = 0; i < ringCount; i += 1) {
+      const pill = document.createElement("span");
+      pill.className = "ring-pill";
+      dom.hudRingPills.appendChild(pill);
+    }
+  }
+
   function computeRingRadii(ringCount) {
     const minRadius = layout.hubRadius * 1.85;
-    const maxRadius = layout.dialRadius * 0.84;
+    const maxRadius = layout.dialRadius * 0.82;
     const radii = [];
     if (ringCount <= 1) {
       radii.push((minRadius + maxRadius) * 0.5);
@@ -262,14 +306,18 @@
     layout.dpr = dpr;
 
     const isCompact = width <= 700;
-    const topHudClearance = isCompact ? 88 : 64;
-    const bottomMargin = isCompact ? 18 : 22;
-    const usableHeight = Math.max(220, height - topHudClearance - bottomMargin);
+    const topHudClearance = isCompact ? 96 : 68;
+    const bottomFooterClearance = isCompact ? 56 : 52;
+    const usableHeight = Math.max(200, height - topHudClearance - bottomFooterClearance);
     const usableWidth = Math.max(220, width - 24);
 
+    // Extra headroom inside usableHeight so the 12-o'clock pocketwatch crown never clips the HUD.
+    const maxRadiusVertical = usableHeight / 2.38;
+    const maxRadiusHorizontal = usableWidth / 2.28;
+
+    layout.dialRadius = Math.max(88, Math.min(maxRadiusVertical, maxRadiusHorizontal));
     layout.centerX = width * 0.5;
-    layout.centerY = topHudClearance + usableHeight * 0.5;
-    layout.dialRadius = Math.min(usableWidth, usableHeight) * 0.455;
+    layout.centerY = topHudClearance + usableHeight * 0.54;
     layout.hubRadius = layout.dialRadius * 0.145;
 
     const cfg = getLevelConfig(state.currentLevel);
@@ -370,11 +418,26 @@
     return Math.abs(normalizeAngle(a - b));
   }
 
+  function angleToCompassDegrees(angleRad) {
+    // 0° at 12 o'clock (-PI/2), increasing clockwise 0..359
+    const deg = Math.round(((angleRad + Math.PI / 2) * 180) / Math.PI);
+    return ((deg % 360) + 360) % 360;
+  }
+
   function formatCountdown(seconds) {
     const clamped = Math.max(0, Math.ceil(seconds));
     const mins = Math.floor(clamped / 60);
     const secs = clamped % 60;
     return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
+  }
+
+  function describeWaterState() {
+    if (state.calmTimer > 0) return "CALM";
+    const s = Math.sin(state.waterPhase);
+    const ds = Math.cos(state.waterPhase);
+    if (s > 0.72) return "HIGH CREST";
+    if (s < -0.72) return "LOW EBB";
+    return ds >= 0 ? "RISING" : "EBBING";
   }
 
   /* -------------------- State Transitions & Level Setup -------------------- */
@@ -453,6 +516,7 @@
       });
     }
 
+    buildRingPills(cfg.ringCount);
     layout.ringRadii = computeRingRadii(cfg.ringCount);
     recomputeAlignmentSummary();
   }
@@ -587,6 +651,7 @@
     dom.levelCompleteOverlay.classList.toggle("hidden", state.mode !== GAME_STATE.LEVEL_COMPLETE);
     dom.gameOverOverlay.classList.toggle("hidden", state.mode !== GAME_STATE.GAME_OVER);
     dom.victoryOverlay.classList.toggle("hidden", state.mode !== GAME_STATE.VICTORY);
+    dom.playFooter.classList.toggle("hidden", state.mode !== GAME_STATE.ACTIVE_LEVEL);
 
     const canPause =
       state.mode === GAME_STATE.ACTIVE_LEVEL || state.mode === GAME_STATE.PAUSED;
@@ -602,13 +667,40 @@
       "dawn-urgent",
       state.mode === GAME_STATE.ACTIVE_LEVEL && state.timeUntilDawn <= 12
     );
+
+    const activeIdx = Math.min(state.activeRingIndex, state.ringAngles.length - 1);
+    if (activeIdx >= 0) {
+      const currentDeg = angleToCompassDegrees(state.ringAngles[activeIdx]);
+      const targetDeg = angleToCompassDegrees(state.targetBearings[activeIdx]);
+      dom.hudTargetBearing.textContent = `R${activeIdx + 1} ${currentDeg}°→${targetDeg}°`;
+    } else {
+      dom.hudTargetBearing.textContent = "—";
+    }
+
     dom.hudAligned.textContent = `${state.alignmentState.lockedCount}/${cfg.ringCount}`;
+    dom.hudWaterState.textContent = describeWaterState();
     dom.hudScore.textContent = state.score.toLocaleString();
     dom.hudBest.textContent = state.bestScore.toLocaleString();
 
     const pips = dom.hudSeals.children;
     for (let i = 0; i < pips.length; i += 1) {
       pips[i].classList.toggle("broken", i >= state.integrity);
+    }
+
+    const ringPills = dom.hudRingPills.children;
+    for (let i = 0; i < ringPills.length; i += 1) {
+      const ringState = state.alignmentState.rings[i];
+      const pill = ringPills[i];
+      if (!ringState) continue;
+      const errDeg = Math.round((ringState.error * 180) / Math.PI);
+      pill.classList.toggle("active", i === state.activeRingIndex);
+      pill.classList.toggle("aligned", ringState.inZone && !ringState.locked);
+      pill.classList.toggle("locked", ringState.locked);
+      pill.textContent = ringState.locked
+        ? `R${i + 1} LOCKED`
+        : ringState.inZone
+          ? `R${i + 1} SEATING`
+          : `R${i + 1} Δ${errDeg}°`;
     }
 
     const chargePct = Math.min(100, Math.floor(state.pulseCharge));
@@ -715,7 +807,6 @@
       return;
     }
 
-    // Stop gameplay input whenever the active level has ended or is paused.
     if (!isGameplayInputActive()) {
       return;
     }
@@ -765,13 +856,13 @@
       radiusNorm: 0.14,
       alpha: 1,
     };
-    state.flashAlpha = 0.24;
-    state.flashColor = "#4fd1ff";
+    state.flashAlpha = 0.22;
+    state.flashColor = PALETTE.teal;
     state.screenShake = Math.max(state.screenShake, 5);
     playSound("pulse");
 
     for (let i = 0; i < state.springPositions.length; i += 1) {
-      state.springPositions[i].velocity += 3.2;
+      state.springPositions[i].velocity += 3.4;
     }
 
     let purifiedCount = 0;
@@ -779,7 +870,7 @@
       const entity = state.entities[i];
       if (entity.kind === ENTITY_KIND.CINDER) {
         const pos = getEntityScreenPos(entity);
-        spawnBurst(pos.x, pos.y, "#4fd1ff", 12, 140);
+        spawnBurst(pos.x, pos.y, PALETTE.tealBright, 12, 140);
         state.entities.splice(i, 1);
         purifiedCount += 1;
       }
@@ -792,14 +883,14 @@
         layout.centerX,
         layout.centerY - layout.hubRadius * 1.5,
         `PURIFIED +${bonus}`,
-        "#7ee8ff"
+        PALETTE.tealBright
       );
     } else {
       addFloatingText(
         layout.centerX,
         layout.centerY - layout.hubRadius * 1.5,
         "TIDE CALMED",
-        "#7ee8ff"
+        PALETTE.tealBright
       );
     }
 
@@ -814,7 +905,7 @@
     state.entities.push({
       kind,
       angle: Math.random() * TAU - Math.PI,
-      radiusNorm: 1.02,
+      radiusNorm: 0.98,
       radialSpeed: kind === ENTITY_KIND.CINDER ? 0.18 + cfg.level * 0.024 : 0.21 + cfg.level * 0.015,
       angularDrift: (Math.random() < 0.5 ? 1 : -1) * (0.12 + Math.random() * 0.16),
       spin: Math.random() * TAU,
@@ -932,7 +1023,7 @@
       ringState.inZone = err <= state.alignmentState.tolerance;
       if (ringState.inZone) {
         ringState.dwell = Math.min(1, ringState.dwell + dt / LOCK_DWELL_SECONDS);
-        state.springPositions[i].rest = 0.22 * ringState.dwell;
+        state.springPositions[i].rest = 0.24 * ringState.dwell;
         if (ringState.dwell >= 1) {
           ringState.locked = true;
           state.ringAngles[i] = state.targetBearings[i];
@@ -945,11 +1036,10 @@
           const r = layout.ringRadii[i];
           const lx = layout.centerX + Math.cos(state.targetBearings[i]) * r;
           const ly = layout.centerY + Math.sin(state.targetBearings[i]) * r;
-          spawnBurst(lx, ly, "#f2cf7e", 16, 150);
-          addFloatingText(lx, ly - 10, `LOCKED +${lockScore}`, "#f2cf7e");
+          spawnBurst(lx, ly, PALETTE.brassBright, 16, 150);
+          addFloatingText(lx, ly - 10, `LOCKED +${lockScore}`, PALETTE.brassBright);
           playSound("ring_lock");
 
-          // Automatically select next unlocked ring for convenience.
           const nextUnlocked = state.alignmentState.rings.findIndex((rState) => !rState.locked);
           if (nextUnlocked !== -1) {
             selectRing(nextUnlocked);
@@ -998,8 +1088,8 @@
               state.timeUntilDawn = Math.min(state.dawnDuration, state.timeUntilDawn + 2.5);
               state.pulseCharge = Math.min(100, state.pulseCharge + 18);
               state.springPositions[rIdx].velocity += 2.2;
-              spawnBurst(pos.x, pos.y, "#7ee8ff", 12, 130);
-              addFloatingText(pos.x, pos.y, "+2.5s DAWN", "#7ee8ff");
+              spawnBurst(pos.x, pos.y, PALETTE.tealBright, 12, 130);
+              addFloatingText(pos.x, pos.y, "+2.5s DAWN", PALETTE.tealBright);
               playSound("bearing_collect");
               state.entities.splice(i, 1);
               consumed = true;
@@ -1009,8 +1099,8 @@
             if (entity.kind === ENTITY_KIND.CINDER && ringState.locked) {
               state.score += 20;
               state.springPositions[rIdx].velocity -= 2.4;
-              spawnBurst(pos.x, pos.y, "#f7b267", 9, 110);
-              addFloatingText(pos.x, pos.y, "+20 BLOCKED", "#f7b267");
+              spawnBurst(pos.x, pos.y, PALETTE.brassBright, 9, 110);
+              addFloatingText(pos.x, pos.y, "+20 BLOCKED", PALETTE.brassBright);
               playSound("deflect");
               state.entities.splice(i, 1);
               consumed = true;
@@ -1028,8 +1118,8 @@
               state.springPositions[rIdx].velocity -= 5.2;
               state.collisionCooldowns.ringBump[rIdx] = 0.65;
               entity.hitCooldown = 0.5;
-              spawnBurst(pos.x, pos.y, "#ff8f70", 11, 135);
-              addFloatingText(pos.x, pos.y, "RING BUMPED", "#ff8f70");
+              spawnBurst(pos.x, pos.y, PALETTE.cinderGlow, 11, 135);
+              addFloatingText(pos.x, pos.y, "RING BUMPED", PALETTE.cinderGlow);
               playSound("spring_bump");
               state.entities.splice(i, 1);
               consumed = true;
@@ -1045,10 +1135,15 @@
           state.integrity = Math.max(0, state.integrity - 1);
           state.collisionCooldowns.damage = 0.85;
           state.screenShake = 11;
-          state.flashAlpha = 0.3;
-          state.flashColor = "#f45b69";
-          spawnBurst(pos.x, pos.y, "#f45b69", 18, 175);
-          addFloatingText(layout.centerX, layout.centerY - layout.hubRadius * 1.4, "SEAL CRACKED", "#ff8590");
+          state.flashAlpha = 0.28;
+          state.flashColor = PALETTE.cinder;
+          spawnBurst(pos.x, pos.y, PALETTE.cinder, 18, 175);
+          addFloatingText(
+            layout.centerX,
+            layout.centerY - layout.hubRadius * 1.4,
+            "SEAL CRACKED",
+            PALETTE.cinderGlow
+          );
           playSound("damage");
 
           if (state.integrity <= 0) {
@@ -1086,7 +1181,14 @@
   }
 
   function updateGame(dt) {
-    state.outerRingAngle += dt * 0.12;
+    if (state.mode === GAME_STATE.PAUSED) {
+      return;
+    }
+
+    const idleMotion = state.mode === GAME_STATE.ACTIVE_LEVEL ? 1 : 0.35;
+    state.gearClock += dt * idleMotion;
+    state.escapementPhase += dt * (state.mode === GAME_STATE.ACTIVE_LEVEL ? 2.8 : 1.1);
+    state.outerRingAngle += dt * 0.08 * idleMotion;
 
     if (state.mode !== GAME_STATE.ACTIVE_LEVEL) {
       state.hubSpinAngle += dt * 0.45;
@@ -1099,7 +1201,7 @@
     state.elapsedTime += dt;
     state.timeUntilDawn = Math.max(0, state.timeUntilDawn - dt);
     state.waterPhase = (state.waterPhase + dt * cfg.waterSpeed) % TAU;
-    state.hubSpinAngle += dt * (0.75 + state.alignmentState.lockedCount * 0.35);
+    state.hubSpinAngle += dt * (0.85 + state.alignmentState.lockedCount * 0.4);
     state.pulseCharge = Math.min(100, state.pulseCharge + dt * 4.5);
 
     if (state.calmTimer > 0) {
@@ -1142,10 +1244,10 @@
     syncHUD();
   }
 
-  /* -------------------- Canvas Rendering -------------------- */
+  /* -------------------- Pocketwatch Interior Rendering -------------------- */
 
   function drawBackground(timeSec) {
-    ctx.fillStyle = "#060a13";
+    ctx.fillStyle = PALETTE.enamelDeep;
     ctx.fillRect(0, 0, layout.width, layout.height);
 
     const dawnProgress =
@@ -1154,31 +1256,31 @@
     const bgGrad = ctx.createRadialGradient(
       layout.centerX,
       layout.centerY,
-      layout.hubRadius * 0.4,
+      layout.hubRadius * 0.6,
       layout.centerX,
       layout.centerY,
-      layout.dialRadius * 1.5
+      layout.dialRadius * 1.55
     );
-    bgGrad.addColorStop(0, "rgba(22, 38, 70, 0.76)");
-    bgGrad.addColorStop(0.62, "rgba(10, 17, 32, 0.6)");
-    bgGrad.addColorStop(1, "rgba(5, 8, 16, 0)");
+    bgGrad.addColorStop(0, "rgba(27, 36, 50, 0.85)");
+    bgGrad.addColorStop(0.65, "rgba(16, 27, 45, 0.72)");
+    bgGrad.addColorStop(1, "rgba(9, 16, 28, 0)");
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, layout.width, layout.height);
 
-    if (dawnProgress > 0.15) {
-      const horizonAlpha = Math.min(0.28, (dawnProgress - 0.15) * 0.34);
-      const dawnGrad = ctx.createLinearGradient(0, layout.height * 0.55, 0, layout.height);
-      dawnGrad.addColorStop(0, "rgba(255, 138, 76, 0)");
-      dawnGrad.addColorStop(1, `rgba(255, 146, 84, ${horizonAlpha.toFixed(3)})`);
+    if (dawnProgress > 0.2) {
+      const horizonAlpha = Math.min(0.24, (dawnProgress - 0.2) * 0.3);
+      const dawnGrad = ctx.createLinearGradient(0, layout.height * 0.6, 0, layout.height);
+      dawnGrad.addColorStop(0, "rgba(194, 152, 72, 0)");
+      dawnGrad.addColorStop(1, `rgba(217, 119, 6, ${horizonAlpha.toFixed(3)})`);
       ctx.fillStyle = dawnGrad;
       ctx.fillRect(0, 0, layout.width, layout.height);
     }
 
     for (let i = 0; i < state.stars.length; i += 1) {
       const star = state.stars[i];
-      const twinkle = 0.55 + 0.45 * Math.sin(timeSec * star.twinkleSpeed + star.phase);
+      const twinkle = 0.5 + 0.5 * Math.sin(timeSec * star.twinkleSpeed + star.phase);
       ctx.globalAlpha = star.alpha * twinkle;
-      ctx.fillStyle = "#dbeafe";
+      ctx.fillStyle = PALETTE.enamelIvory;
       ctx.beginPath();
       ctx.arc(star.xNorm * layout.width, star.yNorm * layout.height, star.size, 0, TAU);
       ctx.fill();
@@ -1186,121 +1288,435 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawGear(cx, cy, radius, teeth, angle, material) {
+    const isBrass = material === "brass";
+    const fillMain = isBrass ? PALETTE.brassMid : PALETTE.steel;
+    const fillRim = isBrass ? PALETTE.brassBright : PALETTE.steelLight;
+    const strokeDark = isBrass ? PALETTE.brassPatina : PALETTE.steelDeep;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+
+    // Gear teeth silhouette
+    const outerR = radius;
+    const rootR = radius * 0.84;
+    ctx.beginPath();
+    for (let i = 0; i < teeth; i += 1) {
+      const a0 = (i / teeth) * TAU;
+      const a1 = ((i + 0.22) / teeth) * TAU;
+      const a2 = ((i + 0.52) / teeth) * TAU;
+      const a3 = ((i + 0.74) / teeth) * TAU;
+
+      if (i === 0) ctx.moveTo(Math.cos(a0) * rootR, Math.sin(a0) * rootR);
+      else ctx.lineTo(Math.cos(a0) * rootR, Math.sin(a0) * rootR);
+
+      ctx.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
+      ctx.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+      ctx.lineTo(Math.cos(a3) * rootR, Math.sin(a3) * rootR);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fillMain;
+    ctx.fill();
+    ctx.strokeStyle = strokeDark;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Inner wheel rim & cutout spokes
+    ctx.beginPath();
+    ctx.arc(0, 0, rootR * 0.8, 0, TAU);
+    ctx.fillStyle = PALETTE.steelDeep;
+    ctx.fill();
+    ctx.strokeStyle = fillRim;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    const spokes = 5;
+    ctx.strokeStyle = fillMain;
+    ctx.lineWidth = Math.max(2, radius * 0.12);
+    for (let s = 0; s < spokes; s += 1) {
+      const sa = (s / spokes) * TAU;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(sa) * rootR * 0.78, Math.sin(sa) * rootR * 0.78);
+      ctx.stroke();
+    }
+
+    // Center arbor jewel/pin
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.22, 0, TAU);
+    ctx.fillStyle = fillRim;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.1, 0, TAU);
+    ctx.fillStyle = PALETTE.teal;
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawEscapementAssembly() {
+    const cx = layout.centerX - layout.dialRadius * 0.43;
+    const cy = layout.centerY - layout.dialRadius * 0.38;
+    const wheelR = layout.dialRadius * 0.145;
+
+    ctx.save();
+
+    // Dark-steel movement bridge backing the escapement
+    ctx.beginPath();
+    ctx.roundRect(
+      cx - wheelR * 1.45,
+      cy - wheelR * 1.7,
+      wheelR * 2.9,
+      wheelR * 3.1,
+      wheelR * 0.45
+    );
+    ctx.fillStyle = "rgba(15, 21, 32, 0.78)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(194, 152, 72, 0.4)";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Escape wheel advancing in discrete tick-tock steps
+    const toothCount = 15;
+    const tickProgress = state.escapementPhase;
+    const discreteStep = Math.floor(tickProgress);
+    const frac = tickProgress - discreteStep;
+    const smoothImpulse = frac < 0.25 ? frac / 0.25 : 1;
+    const escapeAngle = ((discreteStep + smoothImpulse) * TAU) / toothCount;
+
+    ctx.save();
+    ctx.translate(cx, cy + wheelR * 0.24);
+    ctx.rotate(escapeAngle);
+
+    ctx.beginPath();
+    for (let i = 0; i < toothCount; i += 1) {
+      const a0 = (i / toothCount) * TAU;
+      const aTip = ((i + 0.36) / toothCount) * TAU;
+      const aRoot = ((i + 0.56) / toothCount) * TAU;
+      if (i === 0) ctx.moveTo(Math.cos(a0) * wheelR * 0.68, Math.sin(a0) * wheelR * 0.68);
+      else ctx.lineTo(Math.cos(a0) * wheelR * 0.68, Math.sin(a0) * wheelR * 0.68);
+      ctx.lineTo(Math.cos(aTip) * wheelR, Math.sin(aTip) * wheelR);
+      ctx.lineTo(Math.cos(aRoot) * wheelR * 0.68, Math.sin(aRoot) * wheelR * 0.68);
+    }
+    ctx.closePath();
+    ctx.fillStyle = PALETTE.brass;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassBright;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, wheelR * 0.44, 0, TAU);
+    ctx.fillStyle = PALETTE.steelDeep;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassBright;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, wheelR * 0.16, 0, TAU);
+    ctx.fillStyle = PALETTE.teal;
+    ctx.fill();
+    ctx.restore();
+
+    // Rocking dark-steel pallet fork & pallet arms above the escape wheel
+    const pivotX = cx;
+    const pivotY = cy - wheelR * 1.02;
+    const palletRock = Math.sin(state.escapementPhase * Math.PI) * 0.26;
+
+    ctx.save();
+    ctx.translate(pivotX, pivotY);
+    ctx.rotate(palletRock);
+
+    // Pallet stem + left/right anchor arms
+    ctx.strokeStyle = PALETTE.steelLight;
+    ctx.lineWidth = Math.max(2.2, wheelR * 0.14);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, -wheelR * 0.42);
+    ctx.lineTo(0, wheelR * 0.14);
+    ctx.moveTo(-wheelR * 0.68, wheelR * 0.48);
+    ctx.lineTo(0, wheelR * 0.12);
+    ctx.lineTo(wheelR * 0.68, wheelR * 0.48);
+    ctx.stroke();
+
+    // Entry and exit teal pallet jewels
+    const jewelPositions = [
+      [-wheelR * 0.68, wheelR * 0.48],
+      [wheelR * 0.68, wheelR * 0.48],
+    ];
+    for (let j = 0; j < jewelPositions.length; j += 1) {
+      ctx.beginPath();
+      ctx.arc(jewelPositions[j][0], jewelPositions[j][1], Math.max(2.4, wheelR * 0.11), 0, TAU);
+      ctx.fillStyle = PALETTE.tealBright;
+      ctx.fill();
+    }
+
+    // Anchor pivot screw
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(2.6, wheelR * 0.14), 0, TAU);
+    ctx.fillStyle = PALETTE.brassBright;
+    ctx.fill();
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function drawPocketwatchCasing(timeSec) {
+    const cx = layout.centerX;
+    const cy = layout.centerY;
+    const R = layout.dialRadius;
+
+    ctx.save();
+
+    // 12 o'clock winding stem, fluted brass crown, and pocketwatch bow loop
+    const crownY = cy - R * 1.15;
+    const crownW = R * 0.16;
+    const crownH = R * 0.095;
+
+    ctx.beginPath();
+    ctx.ellipse(cx, crownY - crownH * 0.65, crownW * 0.92, crownH * 1.15, 0, Math.PI, TAU);
+    ctx.strokeStyle = PALETTE.brassBright;
+    ctx.lineWidth = Math.max(3, R * 0.024);
+    ctx.stroke();
+
+    ctx.fillStyle = PALETTE.brassMid;
+    ctx.fillRect(cx - crownW * 0.36, cy - R * 1.14, crownW * 0.72, R * 0.07);
+
+    const crownGrad = ctx.createLinearGradient(cx - crownW, crownY, cx + crownW, crownY);
+    crownGrad.addColorStop(0, PALETTE.brassDark);
+    crownGrad.addColorStop(0.35, PALETTE.brassBright);
+    crownGrad.addColorStop(0.65, PALETTE.brass);
+    crownGrad.addColorStop(1, PALETTE.brassDark);
+    ctx.beginPath();
+    ctx.roundRect(cx - crownW, crownY - crownH * 0.5, crownW * 2, crownH, crownH * 0.3);
+    ctx.fillStyle = crownGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassPatina;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Outer aged-brass pocketwatch bezel
+    const outerBezel = R * 1.11;
+    const caseGrad = ctx.createRadialGradient(
+      cx - R * 0.3,
+      cy - R * 0.3,
+      R * 0.4,
+      cx,
+      cy,
+      outerBezel
+    );
+    caseGrad.addColorStop(0, PALETTE.brassBright);
+    caseGrad.addColorStop(0.76, PALETTE.brass);
+    caseGrad.addColorStop(0.92, PALETTE.brassMid);
+    caseGrad.addColorStop(1, PALETTE.brassPatina);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerBezel, 0, TAU);
+    ctx.fillStyle = caseGrad;
+    ctx.fill();
+
+    // Chamfered steel-and-brass inner step
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 1.03, 0, TAU);
+    ctx.strokeStyle = PALETTE.steelDeep;
+    ctx.lineWidth = Math.max(3, R * 0.02);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.995, 0, TAU);
+    ctx.fillStyle = PALETTE.enamel;
+    ctx.fill();
+
+    // Clipped pocketwatch interior: star field, gears, escapement, and waterline
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.985, 0, TAU);
+    ctx.clip();
+
+    // Deep enamel inner gradient
+    const dialGrad = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R);
+    dialGrad.addColorStop(0, "#142238");
+    dialGrad.addColorStop(0.7, PALETTE.enamel);
+    dialGrad.addColorStop(1, PALETTE.enamelDeep);
+    ctx.fillStyle = dialGrad;
+    ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+
+    // Interior enamel star field
+    for (let i = 0; i < state.stars.length; i += 1) {
+      const s = state.stars[i];
+      const sx = cx + (s.xNorm - 0.5) * R * 1.9;
+      const sy = cy + (s.yNorm - 0.5) * R * 1.9;
+      const twinkle = 0.4 + 0.6 * Math.sin(timeSec * s.twinkleSpeed + s.phase);
+      ctx.globalAlpha = s.alpha * twinkle * 0.9;
+      ctx.fillStyle = PALETTE.enamelIvory;
+      ctx.beginPath();
+      ctx.arc(sx, sy, s.size * 0.95, 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Dark-steel skeletonized movement plate ring
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.68, 0, TAU);
+    ctx.strokeStyle = "rgba(51, 65, 85, 0.45)";
+    ctx.lineWidth = R * 0.14;
+    ctx.stroke();
+
+    // Interlocking brass & steel gears
+    for (let i = 0; i < MOVEMENT_GEARS.length; i += 1) {
+      const g = MOVEMENT_GEARS[i];
+      drawGear(
+        cx + g.xNorm * R,
+        cy + g.yNorm * R,
+        g.radiusNorm * R,
+        g.teeth,
+        state.gearClock * g.ratio,
+        g.material
+      );
+    }
+
+    // Swiss lever escapement wheel + pallet arms
+    drawEscapementAssembly();
+
+    // Animated teal waterline basin
+    drawWaterPhaseBasin();
+
+    ctx.restore();
+
+    // Engraved chapter ring & tick marks
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.97, 0, TAU);
+    ctx.strokeStyle = "rgba(229, 197, 121, 0.55)";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.89, 0, TAU);
+    ctx.strokeStyle = "rgba(179, 136, 59, 0.35)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    const tickCount = 60;
+    for (let i = 0; i < tickCount; i += 1) {
+      const a = (i / tickCount) * TAU - Math.PI / 2;
+      const isMajor = i % 5 === 0;
+      const isCardinal = i % 15 === 0;
+      const inner = R * (isCardinal ? 0.875 : isMajor ? 0.9 : 0.935);
+      const outer = R * 0.972;
+
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+      ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+      ctx.strokeStyle = isCardinal
+        ? PALETTE.tealBright
+        : isMajor
+          ? PALETTE.brassBright
+          : "rgba(242, 234, 215, 0.38)";
+      ctx.lineWidth = isCardinal ? 2.4 : isMajor ? 1.7 : 1;
+      ctx.stroke();
+    }
+
+    // Subtle azimuth crosshair lines
+    ctx.strokeStyle = "rgba(179, 136, 59, 0.14)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 12; i += 1) {
+      const angle = (i / 12) * TAU;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(angle) * layout.hubRadius, Math.sin(angle) * layout.hubRadius);
+      ctx.lineTo(Math.cos(angle) * R * 0.89, Math.sin(angle) * R * 0.89);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    ctx.restore();
+  }
+
   function drawWaterPhaseBasin() {
     const cx = layout.centerX;
     const cy = layout.centerY;
-    const R = layout.dialRadius * 0.96;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, TAU);
-    ctx.clip();
+    const R = layout.dialRadius * 0.97;
 
     const surgeNorm = 0.5 + 0.5 * Math.sin(state.waterPhase);
-    const surfaceY = cy + R * (0.68 - surgeNorm * 0.42);
-    const waveAmp = R * 0.045;
+    const surfaceY = cy + R * (0.64 - surgeNorm * 0.44);
+    const waveAmp = R * (state.calmTimer > 0 ? 0.018 : 0.042);
 
+    // Back teal wave layer
     ctx.beginPath();
     ctx.moveTo(cx - R, cy + R);
-    for (let x = cx - R; x <= cx + R; x += 10) {
+    for (let x = cx - R; x <= cx + R; x += 8) {
       const rel = (x - cx) / R;
-      const y = surfaceY + Math.sin(rel * 4.2 + state.waterPhase * 1.4) * waveAmp;
+      const y =
+        surfaceY +
+        Math.sin(rel * 3.8 - state.waterPhase * 1.1) * (waveAmp * 0.85) -
+        waveAmp * 0.4;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(cx + R, cy + R);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(15, 118, 110, 0.28)";
+    ctx.fill();
+
+    // Front teal wave layer
+    ctx.beginPath();
+    ctx.moveTo(cx - R, cy + R);
+    for (let x = cx - R; x <= cx + R; x += 8) {
+      const rel = (x - cx) / R;
+      const y = surfaceY + Math.sin(rel * 4.4 + state.waterPhase * 1.5) * waveAmp;
       ctx.lineTo(x, y);
     }
     ctx.lineTo(cx + R, cy + R);
     ctx.closePath();
 
     const waterGrad = ctx.createLinearGradient(0, surfaceY - waveAmp, 0, cy + R);
-    waterGrad.addColorStop(0, "rgba(56, 189, 248, 0.22)");
-    waterGrad.addColorStop(1, "rgba(14, 116, 144, 0.09)");
+    waterGrad.addColorStop(0, "rgba(45, 212, 191, 0.26)");
+    waterGrad.addColorStop(1, "rgba(15, 118, 110, 0.14)");
     ctx.fillStyle = waterGrad;
     ctx.fill();
 
-    // Subtle crest highlight
+    // Luminous waterline crest
     ctx.beginPath();
-    for (let x = cx - R; x <= cx + R; x += 10) {
+    for (let x = cx - R; x <= cx + R; x += 8) {
       const rel = (x - cx) / R;
-      const y = surfaceY + Math.sin(rel * 4.2 + state.waterPhase * 1.4) * waveAmp;
+      const y = surfaceY + Math.sin(rel * 4.4 + state.waterPhase * 1.5) * waveAmp;
       if (x === cx - R) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = "rgba(126, 232, 255, 0.36)";
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = state.calmTimer > 0 ? "rgba(94, 234, 212, 0.35)" : "rgba(94, 234, 212, 0.65)";
+    ctx.lineWidth = 1.8;
     ctx.stroke();
-
-    ctx.restore();
   }
 
-  function drawAstrolabeDial() {
-    const cx = layout.centerX;
-    const cy = layout.centerY;
-    const R = layout.dialRadius;
-
-    ctx.save();
-    ctx.translate(cx, cy);
-
-    // Azimuth spokes
-    ctx.strokeStyle = "rgba(212, 168, 83, 0.12)";
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 12; i += 1) {
-      const angle = (i / 12) * TAU;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(angle) * layout.hubRadius, Math.sin(angle) * layout.hubRadius);
-      ctx.lineTo(Math.cos(angle) * R, Math.sin(angle) * R);
-      ctx.stroke();
-    }
-
-    // Outer engraved brass zodiac rim
-    ctx.save();
-    ctx.rotate(state.outerRingAngle);
-    ctx.beginPath();
-    ctx.arc(0, 0, R, 0, TAU);
-    ctx.strokeStyle = "rgba(212, 168, 83, 0.48)";
-    ctx.lineWidth = Math.max(3, R * 0.025);
-    ctx.stroke();
-
-    const tickCount = 72;
-    for (let i = 0; i < tickCount; i += 1) {
-      const a = (i / tickCount) * TAU;
-      const major = i % 6 === 0;
-      const inner = R * (major ? 0.935 : 0.965);
-      const outer = R * 1.005;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
-      ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
-      ctx.strokeStyle = major ? "rgba(242, 207, 126, 0.72)" : "rgba(212, 168, 83, 0.3)";
-      ctx.lineWidth = major ? 2 : 1;
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    ctx.restore();
-  }
-
-  function drawSpringBracket(radius, targetAngle, springOffset, locked) {
-    const coils = 4;
-    const spanAngle = 0.18;
-    const radialJitter = springOffset * (layout.dialRadius * 0.045);
+  function drawSpringCoilBracket(radius, targetAngle, springOffset, locked) {
+    const coils = 5;
+    const spanAngle = 0.21;
+    const stretch = springOffset * (layout.dialRadius * 0.05);
 
     ctx.save();
     ctx.beginPath();
     for (let s = 0; s <= coils * 4; s += 1) {
       const t = s / (coils * 4);
       const a = targetAngle - spanAngle * 0.5 + t * spanAngle;
-      const wave = Math.sin(t * coils * TAU) * (layout.dialRadius * 0.015);
-      const rr = radius + radialJitter + wave;
+      const amp = layout.dialRadius * 0.017 * (1 + Math.abs(springOffset) * 0.65);
+      const wave = Math.sin(t * coils * TAU) * amp;
+      const rr = radius + stretch + wave;
       const px = Math.cos(a) * rr;
       const py = Math.sin(a) * rr;
       if (s === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
-    ctx.strokeStyle = locked ? "rgba(126, 232, 255, 0.8)" : "rgba(242, 207, 126, 0.55)";
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = locked ? PALETTE.tealBright : PALETTE.brassBright;
+    ctx.lineWidth = 1.7;
     ctx.stroke();
     ctx.restore();
   }
 
-  function drawRingsAndBearings() {
+  function drawAstrolabeRings() {
     const cx = layout.centerX;
     const cy = layout.centerY;
 
@@ -1317,50 +1733,61 @@
       const locked = ringState ? ringState.locked : false;
       const inZone = ringState ? ringState.inZone : false;
 
-      // Target Bearing Socket
+      // Target bearing socket & animated spring coil
       const tx = Math.cos(target) * r;
       const ty = Math.sin(target) * r;
-
-      drawSpringBracket(r, target, spring.displacement, locked);
+      drawSpringCoilBracket(r, target, spring.displacement, locked);
 
       ctx.beginPath();
       ctx.arc(tx, ty, Math.max(8, layout.dialRadius * 0.046), 0, TAU);
       ctx.strokeStyle = locked
-        ? "#7ee8ff"
+        ? PALETTE.tealBright
         : inZone
-          ? "#fde68a"
-          : "rgba(126, 232, 255, 0.65)";
+          ? PALETTE.brassBright
+          : "rgba(45, 212, 191, 0.72)";
       ctx.lineWidth = locked || inZone ? 2.6 : 1.8;
       ctx.stroke();
 
-      // Main ring track
+      // Dark-steel under-track + aged-brass ring body
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, TAU);
+      ctx.strokeStyle = "rgba(15, 21, 32, 0.75)";
+      ctx.lineWidth = isSelected ? 9 : 6.5;
+      ctx.stroke();
+
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, TAU);
       ctx.strokeStyle = locked
-        ? "rgba(126, 232, 255, 0.65)"
+        ? PALETTE.teal
         : isSelected
-          ? "rgba(242, 207, 126, 0.88)"
-          : "rgba(212, 168, 83, 0.36)";
-      ctx.lineWidth = isSelected ? 6 : 4;
+          ? PALETTE.brassBright
+          : "rgba(194, 152, 72, 0.55)";
+      ctx.lineWidth = isSelected ? 4.8 : 3.2;
       ctx.stroke();
 
-      // Dwell alignment arc around target socket
+      // Dwell progress arc at target socket
       if (ringState && ringState.dwell > 0 && !locked) {
         ctx.beginPath();
-        ctx.arc(tx, ty, Math.max(11, layout.dialRadius * 0.058), -Math.PI / 2, -Math.PI / 2 + ringState.dwell * TAU);
-        ctx.strokeStyle = "#fde047";
+        ctx.arc(
+          tx,
+          ty,
+          Math.max(11, layout.dialRadius * 0.058),
+          -Math.PI / 2,
+          -Math.PI / 2 + ringState.dwell * TAU
+        );
+        ctx.strokeStyle = PALETTE.tealBright;
         ctx.lineWidth = 2.6;
         ctx.stroke();
       }
 
-      // Movable Jewel Bearing Pointer on the ring
+      // Movable Jewel Bearing Pointer
       const jx = Math.cos(angle) * r;
       const jy = Math.sin(angle) * r;
       const jewelRadius = Math.max(6, layout.dialRadius * 0.033);
 
       ctx.save();
-      ctx.fillStyle = locked ? "#7ee8ff" : isSelected ? "#fff3c4" : "#e2af48";
-      ctx.shadowColor = locked ? "#4fd1ff" : "#f2cf7e";
+      ctx.fillStyle = locked ? PALETTE.tealBright : isSelected ? PALETTE.enamelIvory : PALETTE.brassBright;
+      ctx.shadowColor = locked ? PALETTE.teal : PALETTE.brassBright;
       ctx.shadowBlur = locked || isSelected ? 14 : 7;
       ctx.beginPath();
       ctx.arc(jx, jy, jewelRadius, 0, TAU);
@@ -1368,8 +1795,8 @@
       ctx.restore();
 
       ctx.beginPath();
-      ctx.arc(jx, jy, jewelRadius * 0.55, 0, TAU);
-      ctx.fillStyle = locked ? "#0284c7" : "#9a6817";
+      ctx.arc(jx, jy, jewelRadius * 0.52, 0, TAU);
+      ctx.fillStyle = locked ? PALETTE.tealDark : PALETTE.brassDark;
       ctx.fill();
     }
 
@@ -1385,9 +1812,9 @@
     ctx.translate(cx, cy);
 
     const bezelGrad = ctx.createRadialGradient(-hr * 0.25, -hr * 0.25, hr * 0.15, 0, 0, hr);
-    bezelGrad.addColorStop(0, "#fbe39d");
-    bezelGrad.addColorStop(0.55, "#c69237");
-    bezelGrad.addColorStop(1, "#5c3f11");
+    bezelGrad.addColorStop(0, PALETTE.brassBright);
+    bezelGrad.addColorStop(0.55, PALETTE.brass);
+    bezelGrad.addColorStop(1, PALETTE.brassDark);
 
     ctx.beginPath();
     ctx.arc(0, 0, hr, 0, TAU);
@@ -1395,40 +1822,60 @@
     ctx.fill();
 
     ctx.beginPath();
-    ctx.arc(0, 0, hr * 0.72, 0, TAU);
-    ctx.fillStyle = "#0a1120";
+    ctx.arc(0, 0, hr * 0.76, 0, TAU);
+    ctx.fillStyle = PALETTE.steelDeep;
     ctx.fill();
 
+    // Animated spiral balance hairspring coil inside central hub
+    const breathe = 1 + Math.sin(state.escapementPhase * Math.PI) * 0.08;
+    ctx.beginPath();
+    const turns = 2.6;
+    const steps = 44;
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      const a = t * turns * TAU + state.hubSpinAngle * 0.5;
+      const rr = hr * (0.22 + t * 0.48 * breathe);
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = "rgba(45, 212, 191, 0.55)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Rotating balance wheel spokes
     ctx.save();
     ctx.rotate(state.hubSpinAngle);
-    ctx.strokeStyle = "rgba(242, 207, 126, 0.78)";
-    ctx.lineWidth = Math.max(1.8, hr * 0.07);
+    ctx.strokeStyle = "rgba(229, 197, 121, 0.78)";
+    ctx.lineWidth = Math.max(1.6, hr * 0.065);
     for (let i = 0; i < 4; i += 1) {
       const a = (i / 4) * TAU;
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(a) * hr * 0.7, Math.sin(a) * hr * 0.7);
+      ctx.lineTo(Math.cos(a) * hr * 0.72, Math.sin(a) * hr * 0.72);
       ctx.stroke();
     }
     ctx.restore();
 
+    // Central Last Bearing Jewel
     const pulseReady = state.pulseCharge >= 100 && state.collisionCooldowns.pulse <= 0;
-    const coreGrad = ctx.createRadialGradient(-hr * 0.12, -hr * 0.12, 1, 0, 0, hr * 0.42);
+    const coreGrad = ctx.createRadialGradient(-hr * 0.12, -hr * 0.12, 1, 0, 0, hr * 0.4);
     if (pulseReady) {
-      coreGrad.addColorStop(0, "#ffffff");
-      coreGrad.addColorStop(0.45, "#7ee8ff");
-      coreGrad.addColorStop(1, "#0284c7");
+      coreGrad.addColorStop(0, PALETTE.enamelIvory);
+      coreGrad.addColorStop(0.45, PALETTE.tealBright);
+      coreGrad.addColorStop(1, PALETTE.tealDark);
     } else {
-      coreGrad.addColorStop(0, "#ffd1dc");
-      coreGrad.addColorStop(0.5, "#e11d48");
-      coreGrad.addColorStop(1, "#7f1d1d");
+      coreGrad.addColorStop(0, "#ffe4b5");
+      coreGrad.addColorStop(0.5, PALETTE.brass);
+      coreGrad.addColorStop(1, PALETTE.brassPatina);
     }
 
     ctx.beginPath();
-    ctx.arc(0, 0, hr * 0.4, 0, TAU);
+    ctx.arc(0, 0, hr * 0.36, 0, TAU);
     ctx.fillStyle = coreGrad;
-    ctx.shadowColor = pulseReady ? "#4fd1ff" : "#f43f5e";
-    ctx.shadowBlur = pulseReady ? 16 : 10;
+    ctx.shadowColor = pulseReady ? PALETTE.teal : PALETTE.brassBright;
+    ctx.shadowBlur = pulseReady ? 16 : 9;
     ctx.fill();
     ctx.shadowBlur = 0;
 
@@ -1446,10 +1893,10 @@
 
       if (entity.kind === ENTITY_KIND.CINDER) {
         ctx.rotate(entity.spin);
-        ctx.fillStyle = "#b92b27";
-        ctx.strokeStyle = "#ff8f70";
+        ctx.fillStyle = PALETTE.cinder;
+        ctx.strokeStyle = PALETTE.cinderGlow;
         ctx.lineWidth = 1.6;
-        ctx.shadowColor = "rgba(244, 91, 105, 0.75)";
+        ctx.shadowColor = "rgba(217, 83, 79, 0.75)";
         ctx.shadowBlur = 10;
         ctx.beginPath();
         const spikes = 6;
@@ -1464,10 +1911,10 @@
         ctx.stroke();
       } else {
         const grad = ctx.createRadialGradient(-radius * 0.3, -radius * 0.3, 1, 0, 0, radius);
-        grad.addColorStop(0, "#ffffff");
-        grad.addColorStop(0.45, "#67e8f9");
-        grad.addColorStop(1, "#0369a1");
-        ctx.shadowColor = "rgba(79, 209, 255, 0.85)";
+        grad.addColorStop(0, PALETTE.enamelIvory);
+        grad.addColorStop(0.45, PALETTE.tealBright);
+        grad.addColorStop(1, PALETTE.tealDark);
+        ctx.shadowColor = "rgba(45, 212, 191, 0.85)";
         ctx.shadowBlur = 12;
         ctx.fillStyle = grad;
         ctx.beginPath();
@@ -1484,7 +1931,7 @@
       ctx.save();
       ctx.beginPath();
       ctx.arc(layout.centerX, layout.centerY, state.pulseWave.radiusNorm * layout.dialRadius, 0, TAU);
-      ctx.strokeStyle = `rgba(79, 209, 255, ${state.pulseWave.alpha.toFixed(3)})`;
+      ctx.strokeStyle = `rgba(45, 212, 191, ${state.pulseWave.alpha.toFixed(3)})`;
       ctx.lineWidth = 4;
       ctx.stroke();
       ctx.restore();
@@ -1529,10 +1976,10 @@
       ctx.translate(sx, sy);
     }
 
-    drawBackground(timestamp * 0.001);
-    drawWaterPhaseBasin();
-    drawAstrolabeDial();
-    drawRingsAndBearings();
+    const timeSec = timestamp * 0.001;
+    drawBackground(timeSec);
+    drawPocketwatchCasing(timeSec);
+    drawAstrolabeRings();
     drawEntities();
     drawCentralBearingHub();
     drawEffects();
@@ -1578,7 +2025,7 @@
   }
 
   function initGame() {
-    state.stars = createStarfield(80);
+    state.stars = createStarfield(95);
     buildSealPips();
     setupLevel(1);
     resizeCanvas();

@@ -25,8 +25,16 @@
           <span class="hud-value" id="hudDawn">0:45</span>
         </div>
         <div class="hud-stat">
+          <span class="hud-label">TARGET</span>
+          <span class="hud-value accent-cyan" id="hudTargetBearing">0° → 0°</span>
+        </div>
+        <div class="hud-stat">
           <span class="hud-label">ALIGNED</span>
           <span class="hud-value" id="hudAligned">0/2</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">TIDE</span>
+          <span class="hud-value accent-cyan" id="hudWaterState">RISING</span>
         </div>
         <div class="hud-stat">
           <span class="hud-label">SCORE</span>
@@ -233,6 +241,13 @@
         </div>
       </div>
     </section>
+
+    <footer class="play-footer" id="playFooter" aria-live="polite">
+      <div class="ring-status-row" id="hudRingPills" aria-label="Ring alignment status"></div>
+      <p class="live-controls-hint" id="liveControlsHint">
+        Drag ring or W/S select &bull; A/D rotate &bull; Space: Chrono-Pulse &bull; P: Pause
+      </p>
+    </footer>
   </main>
 
   <script src="game.js" defer></script>

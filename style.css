@@ -132,6 +132,33 @@ body {
   backdrop-filter: blur(8px);
 }
 
+.triangulation-badge {
+  background: var(--bg-panel);
+  border: 1px solid rgba(71, 85, 105, 0.55);
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  backdrop-filter: blur(8px);
+  transition: border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.triangulation-badge.in-tolerance {
+  border-color: var(--teal-glow);
+  color: #99f6e4;
+  background: rgba(15, 118, 110, 0.34);
+  box-shadow: 0 0 14px rgba(45, 212, 191, 0.28);
+}
+
+.triangulation-badge.rejected {
+  border-color: var(--ruby-alert);
+  color: #fecaca;
+  background: rgba(153, 27, 27, 0.38);
+  box-shadow: 0 0 14px rgba(217, 83, 79, 0.4);
+}
+
 .seal-pip {
   width: 11px;
   height: 11px;
@@ -200,6 +227,25 @@ body {
   border-color: var(--teal-glow);
   color: #e6fffb;
   box-shadow: 0 0 16px rgba(45, 212, 191, 0.36);
+}
+
+.release-btn.ready {
+  border-color: var(--brass-bright);
+  color: #fef3c7;
+  background: rgba(156, 115, 46, 0.38);
+  box-shadow: 0 0 14px rgba(229, 197, 121, 0.32);
+}
+
+.release-btn.rejected {
+  border-color: var(--ruby-alert);
+  color: #fecaca;
+  background: rgba(153, 27, 27, 0.42);
+}
+
+.hud-btn.fine-mode {
+  border-color: var(--teal-glow);
+  color: #99f6e4;
+  background: rgba(15, 118, 110, 0.32);
 }
 
 /* Overlays */
@@ -502,6 +548,11 @@ body {
 
   .hud-seals {
     padding: 5px 10px;
+  }
+
+  .triangulation-badge {
+    padding: 5px 9px;
+    font-size: 0.62rem;
   }
 
   .hud-btn {

@@ -48,16 +48,38 @@
 
       <div class="hud-group hud-center">
         <div class="hud-seals" id="hudSeals" aria-label="Bearing integrity"></div>
+        <div class="triangulation-badge" id="hudTriangulation" aria-label="Triangulation status">
+          TRIANGULATION 0/2
+        </div>
       </div>
 
       <div class="hud-group hud-right">
+        <button
+          type="button"
+          class="hud-btn icon-btn"
+          id="btnPrecision"
+          aria-pressed="false"
+          aria-label="Toggle precise rotation"
+          title="Toggle Fine / Fast Rotation (Shift or F)"
+        >
+          FAST
+        </button>
+        <button
+          type="button"
+          class="hud-btn release-btn"
+          id="btnRelease"
+          aria-label="Release escapement to lock aligned rings"
+          title="Escapement Release (Space or Enter)"
+        >
+          RELEASE
+        </button>
         <button
           type="button"
           class="hud-btn pulse-btn"
           id="btnPulse"
           disabled
           aria-label="Trigger Chrono-Pulse"
-          title="Chrono-Pulse (Space or Pulse button)"
+          title="Chrono-Pulse (C or Pulse button)"
         >
           <span class="pulse-fill" id="pulseFill"></span>
           <span class="pulse-text" id="pulseText">PULSE 0%</span>
@@ -96,28 +118,28 @@
           <div class="legend-item">
             <span class="swatch swatch-gold"></span>
             <div>
-              <strong>Align Target Bearings</strong>
-              <span>Drag any ring (or use W/S &amp; A/D) to seat its brass jewel inside the glowing socket.</span>
+              <strong>Align &amp; Release Escapement</strong>
+              <span>Rotate each ring onto its target bearing, then press Space / Release when triangulation lights up.</span>
             </div>
           </div>
           <div class="legend-item">
             <span class="swatch swatch-cinder"></span>
             <div>
               <strong>Resist Tide &amp; Cinders</strong>
-              <span>Water surges drift unlocked rings; incoming cinders recoil springs and crack seals.</span>
+              <span>Water surges drift unlocked rings; releasing off-bearing is rejected and recoils springs.</span>
             </div>
           </div>
           <div class="legend-item">
             <span class="swatch swatch-cyan"></span>
             <div>
               <strong>Chrono-Pulse</strong>
-              <span>When charged, trigger Pulse (Space or button) to purge cinders and calm the tide.</span>
+              <span>When charged, trigger Pulse (C or Pulse button) to purge cinders and calm the tide.</span>
             </div>
           </div>
         </div>
 
         <p class="controls-hint">
-          Drag Ring or W/S + A/D &bull; Pulse: Space / Button &bull; Pause: P
+          Drag Ring or W/S + A/D &bull; Shift / Q,E / FINE: Precision &bull; Space: Release &bull; C: Pulse
         </p>
 
         <button type="button" class="primary-btn" id="btnStart">
@@ -245,7 +267,7 @@
     <footer class="play-footer" id="playFooter" aria-live="polite">
       <div class="ring-status-row" id="hudRingPills" aria-label="Ring alignment status"></div>
       <p class="live-controls-hint" id="liveControlsHint">
-        Drag ring or W/S select &bull; A/D rotate &bull; Space: Chrono-Pulse &bull; P: Pause
+        Drag ring or W/S + A/D &bull; Shift / Q,E / FINE: Precise &bull; Space / Release: Lock &bull; C: Pulse
       </p>
     </footer>
   </main>

@@ -119,8 +119,11 @@
     hudScore: document.getElementById("hudScore"),
     hudBest: document.getElementById("hudBest"),
     hudSeals: document.getElementById("hudSeals"),
+    hudTriangulation: document.getElementById("hudTriangulation"),
     hudRingPills: document.getElementById("hudRingPills"),
     playFooter: document.getElementById("playFooter"),
+    btnPrecision: document.getElementById("btnPrecision"),
+    btnRelease: document.getElementById("btnRelease"),
     btnPulse: document.getElementById("btnPulse"),
     pulseFill: document.getElementById("pulseFill"),
     pulseText: document.getElementById("pulseText"),
@@ -189,8 +192,16 @@
     collisionCooldowns: {
       damage: 0,
       pulse: 0,
+      release: 0,
       ringBump: [],
     },
+    triangulationState: {
+      inToleranceCount: 0,
+      allReady: false,
+      rejectedTimer: 0,
+      successTimer: 0,
+    },
+    fineMode: false,
     score: 0,
     bestScore: loadBestScore(),
     integrity: MAX_INTEGRITY,
@@ -210,6 +221,8 @@
     keys: {
       left: false,
       right: false,
+      shift: false,
+      holdTime: 0,
     },
     pointer: {
       isDown: false,
@@ -372,6 +385,14 @@
     switch (effect) {
       case "ring_lock":
         playTone(540, 1080, 0.22, "triangle", 0.1);
+        playTone(810, 1350, 0.24, "sine", 0.07);
+        break;
+      case "tolerance_enter":
+        playTone(620, 740, 0.08, "sine", 0.055);
+        break;
+      case "release_rejected":
+        playTone(195, 92, 0.18, "sawtooth", 0.09);
+        playTone(145, 78, 0.2, "square", 0.06);
         break;
       case "bearing_collect":
         playTone(680, 1020, 0.16, "sine", 0.09);
@@ -449,6 +470,8 @@
   function stopLevelInput() {
     state.keys.left = false;
     state.keys.right = false;
+    state.keys.shift = false;
+    state.keys.holdTime = 0;
     state.pointer.isDown = false;
     state.pointer.pointerId = null;
   }
@@ -485,7 +508,14 @@
     state.collisionCooldowns = {
       damage: 0,
       pulse: 0,
+      release: 0,
       ringBump: [],
+    };
+    state.triangulationState = {
+      inToleranceCount: 0,
+      allReady: false,
+      rejectedTimer: 0,
+      successTimer: 0,
     };
     state.alignmentState = {
       tolerance: cfg.tolerance,
@@ -692,16 +722,43 @@
       const ringState = state.alignmentState.rings[i];
       const pill = ringPills[i];
       if (!ringState) continue;
-      const errDeg = Math.round((ringState.error * 180) / Math.PI);
+      const curDeg = angleToCompassDegrees(state.ringAngles[i]);
+      const tgtDeg = angleToCompassDegrees(state.targetBearings[i]);
       pill.classList.toggle("active", i === state.activeRingIndex);
       pill.classList.toggle("aligned", ringState.inZone && !ringState.locked);
       pill.classList.toggle("locked", ringState.locked);
       pill.textContent = ringState.locked
-        ? `R${i + 1} LOCKED`
+        ? `R${i + 1} ${tgtDeg}°/${tgtDeg}° LOCKED`
         : ringState.inZone
-          ? `R${i + 1} SEATING`
-          : `R${i + 1} Δ${errDeg}°`;
+          ? `R${i + 1} ${curDeg}°→${tgtDeg}° READY`
+          : `R${i + 1} ${curDeg}°→${tgtDeg}°`;
     }
+
+    const triCount = state.triangulationState.inToleranceCount;
+    const isRejected = state.triangulationState.rejectedTimer > 0;
+    const hasAlignedUnlocked = state.alignmentState.rings.some(
+      (rState) => rState.inZone && !rState.locked
+    );
+
+    dom.hudTriangulation.classList.toggle("rejected", isRejected);
+    dom.hudTriangulation.classList.toggle("in-tolerance", !isRejected && triCount > 0);
+    if (isRejected) {
+      dom.hudTriangulation.textContent = "RELEASE REJECTED";
+    } else if (hasAlignedUnlocked) {
+      dom.hudTriangulation.textContent = `TRIANGULATION ${triCount}/${cfg.ringCount} • READY`;
+    } else {
+      dom.hudTriangulation.textContent = `TRIANGULATION ${triCount}/${cfg.ringCount}`;
+    }
+
+    const isFine = state.fineMode || state.keys.shift;
+    dom.btnPrecision.textContent = isFine ? "FINE" : "FAST";
+    dom.btnPrecision.classList.toggle("fine-mode", isFine);
+    dom.btnPrecision.setAttribute("aria-pressed", isFine ? "true" : "false");
+    dom.btnPrecision.disabled = !isGameplayInputActive();
+
+    dom.btnRelease.disabled = !isGameplayInputActive();
+    dom.btnRelease.classList.toggle("ready", hasAlignedUnlocked && !isRejected);
+    dom.btnRelease.classList.toggle("rejected", isRejected);
 
     const chargePct = Math.min(100, Math.floor(state.pulseCharge));
     const pulseReady =
@@ -750,15 +807,28 @@
     state.activeRingIndex = ((index % count) + count) % count;
   }
 
+  function togglePrecisionMode() {
+    state.fineMode = !state.fineMode;
+    syncHUD();
+  }
+
+  function nudgeActiveRing(direction) {
+    if (!isGameplayInputActive()) return;
+    const idx = state.activeRingIndex;
+    const ringState = state.alignmentState.rings[idx];
+    if (!ringState || ringState.locked) return;
+    const stepRad = (1.5 * Math.PI) / 180;
+    state.ringAngles[idx] = normalizeAngle(state.ringAngles[idx] + direction * stepRad);
+    syncHUD();
+  }
+
   function handlePointerDown(event) {
     if (!isGameplayInputActive()) return;
     ensureAudioContext();
 
     const coords = getPointerCoords(event.clientX, event.clientY);
     if (coords.dist <= layout.hubRadius * 1.15) {
-      if (state.pulseCharge >= 100 && state.collisionCooldowns.pulse <= 0) {
-        triggerChronoPulse();
-      }
+      attemptEscapementRelease();
       return;
     }
 
@@ -767,6 +837,7 @@
     state.pointer.isDown = true;
     state.pointer.pointerId = event.pointerId;
     state.pointer.lastAngle = coords.angle;
+    syncHUD();
   }
 
   function handlePointerMove(event) {
@@ -776,8 +847,12 @@
     const coords = getPointerCoords(event.clientX, event.clientY);
     if (coords.dist < 14) return;
 
-    const delta = normalizeAngle(coords.angle - state.pointer.lastAngle);
+    const rawDelta = normalizeAngle(coords.angle - state.pointer.lastAngle);
     state.pointer.lastAngle = coords.angle;
+
+    const isFine = state.fineMode || state.keys.shift;
+    const gain = isFine ? 0.36 : Math.abs(rawDelta) < 0.01 ? 0.78 : 1.35;
+    const delta = rawDelta * gain;
 
     const idx = state.activeRingIndex;
     if (state.alignmentState.rings[idx] && !state.alignmentState.rings[idx].locked) {
@@ -807,6 +882,11 @@
       return;
     }
 
+    if (key === "shift") {
+      state.keys.shift = true;
+      return;
+    }
+
     if (!isGameplayInputActive()) {
       return;
     }
@@ -817,18 +897,33 @@
     } else if (key === "arrowright" || key === "d") {
       event.preventDefault();
       state.keys.right = true;
+    } else if (key === "q") {
+      event.preventDefault();
+      nudgeActiveRing(-1);
+    } else if (key === "e") {
+      event.preventDefault();
+      nudgeActiveRing(1);
+    } else if (key === "f") {
+      event.preventDefault();
+      togglePrecisionMode();
     } else if (key === "arrowup" || key === "w") {
       event.preventDefault();
       selectRing(state.activeRingIndex - 1);
+      syncHUD();
     } else if (key === "arrowdown" || key === "s") {
       event.preventDefault();
       selectRing(state.activeRingIndex + 1);
+      syncHUD();
     } else if (key >= "1" && key <= "4") {
       const idx = Number(key) - 1;
       if (idx < state.ringAngles.length) {
         selectRing(idx);
+        syncHUD();
       }
-    } else if (key === " " || event.code === "Space") {
+    } else if (key === " " || event.code === "Space" || key === "enter") {
+      event.preventDefault();
+      attemptEscapementRelease();
+    } else if (key === "c") {
       event.preventDefault();
       triggerChronoPulse();
     }
@@ -838,8 +933,12 @@
     const key = event.key.toLowerCase();
     if (key === "arrowleft" || key === "a") {
       state.keys.left = false;
+      if (!state.keys.right) state.keys.holdTime = 0;
     } else if (key === "arrowright" || key === "d") {
       state.keys.right = false;
+      if (!state.keys.left) state.keys.holdTime = 0;
+    } else if (key === "shift") {
+      state.keys.shift = false;
     }
   }
 
@@ -979,6 +1078,15 @@
   function updateCooldowns(dt) {
     state.collisionCooldowns.damage = Math.max(0, state.collisionCooldowns.damage - dt);
     state.collisionCooldowns.pulse = Math.max(0, state.collisionCooldowns.pulse - dt);
+    state.collisionCooldowns.release = Math.max(0, state.collisionCooldowns.release - dt);
+    state.triangulationState.rejectedTimer = Math.max(
+      0,
+      state.triangulationState.rejectedTimer - dt
+    );
+    state.triangulationState.successTimer = Math.max(
+      0,
+      state.triangulationState.successTimer - dt
+    );
     for (let i = 0; i < state.collisionCooldowns.ringBump.length; i += 1) {
       state.collisionCooldowns.ringBump[i] = Math.max(
         0,
@@ -987,19 +1095,126 @@
     }
   }
 
+  function attemptEscapementRelease() {
+    if (!isGameplayInputActive()) return;
+    if (state.collisionCooldowns.release > 0) return;
+    ensureAudioContext();
+
+    const alignedIndices = [];
+    for (let i = 0; i < state.alignmentState.rings.length; i += 1) {
+      const rState = state.alignmentState.rings[i];
+      if (!rState.locked && rState.inZone) {
+        alignedIndices.push(i);
+      }
+    }
+
+    if (alignedIndices.length > 0) {
+      state.collisionCooldowns.release = 0.25;
+      state.triangulationState.rejectedTimer = 0;
+      state.triangulationState.successTimer = 0.75;
+
+      let totalAwarded = 0;
+      for (let k = 0; k < alignedIndices.length; k += 1) {
+        const idx = alignedIndices[k];
+        const rState = state.alignmentState.rings[idx];
+        rState.locked = true;
+        rState.dwell = 1;
+        state.ringAngles[idx] = state.targetBearings[idx];
+        state.springPositions[idx].rest = 0;
+        state.springPositions[idx].velocity = 5.0;
+
+        const lockScore = 175 * state.currentLevel;
+        totalAwarded += lockScore;
+        state.score += lockScore;
+        state.pulseCharge = Math.min(100, state.pulseCharge + 24);
+
+        const r = layout.ringRadii[idx];
+        const lx = layout.centerX + Math.cos(state.targetBearings[idx]) * r;
+        const ly = layout.centerY + Math.sin(state.targetBearings[idx]) * r;
+        spawnBurst(lx, ly, PALETTE.tealBright, 16, 155);
+        addFloatingText(lx, ly - 10, `LOCKED +${lockScore}`, PALETTE.tealBright);
+      }
+
+      state.flashAlpha = 0.2;
+      state.flashColor = PALETTE.tealBright;
+      state.screenShake = Math.max(state.screenShake, 4);
+      playSound("ring_lock");
+
+      if (alignedIndices.length > 1) {
+        addFloatingText(
+          layout.centerX,
+          layout.centerY - layout.hubRadius * 1.6,
+          `MULTI-LOCK +${totalAwarded}`,
+          PALETTE.brassBright
+        );
+      }
+
+      const nextUnlocked = state.alignmentState.rings.findIndex((rState) => !rState.locked);
+      if (nextUnlocked !== -1) {
+        selectRing(nextUnlocked);
+      }
+
+      recomputeAlignmentSummary();
+      syncHUD();
+
+      if (state.alignmentState.allAligned) {
+        completeLevel();
+      }
+      return;
+    }
+
+    // Escapement release rejected: no unlocked ring is currently within alignment tolerance.
+    state.collisionCooldowns.release = 0.45;
+    state.triangulationState.rejectedTimer = 0.85;
+    state.screenShake = Math.max(state.screenShake, 8);
+    state.flashAlpha = 0.22;
+    state.flashColor = PALETTE.cinder;
+
+    const activeIdx = state.activeRingIndex;
+    if (state.springPositions[activeIdx]) {
+      state.springPositions[activeIdx].velocity -= 6.5;
+    }
+    const activeState = state.alignmentState.rings[activeIdx];
+    if (activeState && !activeState.locked) {
+      const recoilDir = activeIdx % 2 === 0 ? -1 : 1;
+      state.ringAngles[activeIdx] = normalizeAngle(state.ringAngles[activeIdx] + recoilDir * 0.08);
+    }
+
+    const activeR = layout.ringRadii[activeIdx] || layout.hubRadius * 1.5;
+    const rx = layout.centerX + Math.cos(state.ringAngles[activeIdx] || 0) * activeR;
+    const ry = layout.centerY + Math.sin(state.ringAngles[activeIdx] || 0) * activeR;
+    spawnBurst(rx, ry, PALETTE.cinder, 12, 130);
+    addFloatingText(
+      layout.centerX,
+      layout.centerY - layout.hubRadius * 1.6,
+      "RELEASE REJECTED",
+      PALETTE.cinderGlow
+    );
+    playSound("release_rejected");
+    syncHUD();
+  }
+
   function updateRingsAndAlignment(dt) {
     const cfg = getLevelConfig(state.currentLevel);
     const tideFactor = state.calmTimer > 0 ? 0.25 : 1;
     const tideWave = Math.sin(state.waterPhase) * cfg.waterTorque * tideFactor;
 
-    const keySpeed = 2.25;
     if (state.keys.left || state.keys.right) {
+      state.keys.holdTime += dt;
       const idx = state.activeRingIndex;
       if (state.alignmentState.rings[idx] && !state.alignmentState.rings[idx].locked) {
+        const isFine = state.fineMode || state.keys.shift;
+        const speed = isFine
+          ? 0.42
+          : Math.min(3.4, 1.55 + state.keys.holdTime * 3.8);
         const dir = (state.keys.right ? 1 : 0) - (state.keys.left ? 1 : 0);
-        state.ringAngles[idx] = normalizeAngle(state.ringAngles[idx] + dir * keySpeed * dt);
+        state.ringAngles[idx] = normalizeAngle(state.ringAngles[idx] + dir * speed * dt);
       }
+    } else {
+      state.keys.holdTime = 0;
     }
+
+    let inToleranceCount = 0;
 
     for (let i = 0; i < state.ringAngles.length; i += 1) {
       const ringState = state.alignmentState.rings[i];
@@ -1017,39 +1232,35 @@
       if (ringState.locked) {
         ringState.inZone = true;
         ringState.dwell = 1;
+        inToleranceCount += 1;
         continue;
       }
 
+      const wasInZone = ringState.inZone;
       ringState.inZone = err <= state.alignmentState.tolerance;
+
       if (ringState.inZone) {
+        inToleranceCount += 1;
         ringState.dwell = Math.min(1, ringState.dwell + dt / LOCK_DWELL_SECONDS);
         state.springPositions[i].rest = 0.24 * ringState.dwell;
-        if (ringState.dwell >= 1) {
-          ringState.locked = true;
-          state.ringAngles[i] = state.targetBearings[i];
-          state.springPositions[i].rest = 0;
-          state.springPositions[i].velocity = 4.6;
-          const lockScore = 150 * state.currentLevel;
-          state.score += lockScore;
-          state.pulseCharge = Math.min(100, state.pulseCharge + 24);
 
+        if (!wasInZone) {
           const r = layout.ringRadii[i];
-          const lx = layout.centerX + Math.cos(state.targetBearings[i]) * r;
-          const ly = layout.centerY + Math.sin(state.targetBearings[i]) * r;
-          spawnBurst(lx, ly, PALETTE.brassBright, 16, 150);
-          addFloatingText(lx, ly - 10, `LOCKED +${lockScore}`, PALETTE.brassBright);
-          playSound("ring_lock");
-
-          const nextUnlocked = state.alignmentState.rings.findIndex((rState) => !rState.locked);
-          if (nextUnlocked !== -1) {
-            selectRing(nextUnlocked);
-          }
+          const tx = layout.centerX + Math.cos(state.targetBearings[i]) * r;
+          const ty = layout.centerY + Math.sin(state.targetBearings[i]) * r;
+          spawnBurst(tx, ty, PALETTE.tealBright, 7, 75);
+          playSound("tolerance_enter");
         }
       } else {
         ringState.dwell = Math.max(0, ringState.dwell - dt * 1.6);
         state.springPositions[i].rest = 0;
       }
     }
+
+    state.triangulationState.inToleranceCount = inToleranceCount;
+    state.triangulationState.allReady =
+      state.alignmentState.rings.length > 0 &&
+      inToleranceCount === state.alignmentState.rings.length;
 
     recomputeAlignmentSummary();
   }
@@ -1716,6 +1927,64 @@
     ctx.restore();
   }
 
+  function drawTriangulationIndicator() {
+    const cx = layout.centerX;
+    const cy = layout.centerY;
+    const alignedPts = [];
+
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    for (let i = 0; i < layout.ringRadii.length; i += 1) {
+      const r = layout.ringRadii[i];
+      const ringState = state.alignmentState.rings[i];
+      const target = state.targetBearings[i] || 0;
+      const inTol = ringState && (ringState.inZone || ringState.locked);
+
+      const tx = Math.cos(target) * r;
+      const ty = Math.sin(target) * r;
+
+      // Sighting line from hub to target bearing
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(tx, ty);
+      ctx.strokeStyle =
+        state.triangulationState.rejectedTimer > 0 && i === state.activeRingIndex
+          ? "rgba(217, 83, 79, 0.55)"
+          : inTol
+            ? "rgba(94, 234, 212, 0.42)"
+            : "rgba(100, 116, 139, 0.16)";
+      ctx.lineWidth = inTol ? 1.6 : 1;
+      ctx.stroke();
+
+      if (inTol) {
+        alignedPts.push({ x: tx, y: ty });
+      }
+    }
+
+    // Connect aligned target bearings to visualize live triangulation lock
+    if (alignedPts.length >= 2) {
+      ctx.beginPath();
+      ctx.moveTo(alignedPts[0].x, alignedPts[0].y);
+      for (let i = 1; i < alignedPts.length; i += 1) {
+        ctx.lineTo(alignedPts[i].x, alignedPts[i].y);
+      }
+      if (alignedPts.length >= 3) {
+        ctx.closePath();
+      }
+      ctx.strokeStyle =
+        state.triangulationState.allReady || state.triangulationState.successTimer > 0
+          ? "rgba(94, 234, 212, 0.72)"
+          : "rgba(229, 197, 121, 0.45)";
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.restore();
+  }
+
   function drawAstrolabeRings() {
     const cx = layout.centerX;
     const cy = layout.centerY;
@@ -1732,6 +2001,15 @@
       const isSelected = i === state.activeRingIndex && state.mode === GAME_STATE.ACTIVE_LEVEL;
       const locked = ringState ? ringState.locked : false;
       const inZone = ringState ? ringState.inZone : false;
+
+      // Alignment tolerance arc centered on target bearing
+      if (!locked) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r, target - state.alignmentState.tolerance, target + state.alignmentState.tolerance);
+        ctx.strokeStyle = inZone ? "rgba(94, 234, 212, 0.7)" : "rgba(45, 212, 191, 0.28)";
+        ctx.lineWidth = isSelected ? 7.5 : 5.5;
+        ctx.stroke();
+      }
 
       // Target bearing socket & animated spring coil
       const tx = Math.cos(target) * r;
@@ -1755,13 +2033,16 @@
       ctx.lineWidth = isSelected ? 9 : 6.5;
       ctx.stroke();
 
+      const rejectedHighlight = isSelected && state.triangulationState.rejectedTimer > 0;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, TAU);
-      ctx.strokeStyle = locked
-        ? PALETTE.teal
-        : isSelected
-          ? PALETTE.brassBright
-          : "rgba(194, 152, 72, 0.55)";
+      ctx.strokeStyle = rejectedHighlight
+        ? PALETTE.cinderGlow
+        : locked
+          ? PALETTE.teal
+          : isSelected
+            ? PALETTE.brassBright
+            : "rgba(194, 152, 72, 0.55)";
       ctx.lineWidth = isSelected ? 4.8 : 3.2;
       ctx.stroke();
 
@@ -1979,6 +2260,7 @@
     const timeSec = timestamp * 0.001;
     drawBackground(timeSec);
     drawPocketwatchCasing(timeSec);
+    drawTriangulationIndicator();
     drawAstrolabeRings();
     drawEntities();
     drawCentralBearingHub();
@@ -2021,6 +2303,8 @@
     dom.btnPlayAgain.addEventListener("click", restartGame);
     dom.btnPause.addEventListener("click", togglePause);
     dom.btnMute.addEventListener("click", toggleMute);
+    dom.btnPrecision.addEventListener("click", togglePrecisionMode);
+    dom.btnRelease.addEventListener("click", attemptEscapementRelease);
     dom.btnPulse.addEventListener("click", triggerChronoPulse);
   }
 

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#070b14" />
+  <title>The Last Bearing</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="game-shell" aria-label="The Last Bearing Game">
+    <canvas id="gameCanvas" aria-label="Astrolabe game canvas"></canvas>
+
+    <header class="hud-bar" aria-live="polite">
+      <div class="hud-group hud-left">
+        <div class="hud-stat">
+          <span class="hud-label">SCORE</span>
+          <span class="hud-value" id="hudScore">0</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">CADENCE</span>
+          <span class="hud-value accent-gold" id="hudCombo">1x</span>
+        </div>
+        <div class="hud-stat hud-best-wrap">
+          <span class="hud-label">BEST</span>
+          <span class="hud-value" id="hudBest">0</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <div class="hud-seals" id="hudSeals" aria-label="Bearing integrity"></div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <button
+          type="button"
+          class="hud-btn pulse-btn"
+          id="btnPulse"
+          disabled
+          aria-label="Trigger Chrono-Pulse"
+          title="Chrono-Pulse (Click or Space)"
+        >
+          <span class="pulse-fill" id="pulseFill"></span>
+          <span class="pulse-text" id="pulseText">PULSE 0%</span>
+        </button>
+        <button
+          type="button"
+          class="hud-btn icon-btn"
+          id="btnMute"
+          aria-label="Toggle sound"
+          title="Mute / Unmute (M)"
+        >
+          SFX ON
+        </button>
+        <button
+          type="button"
+          class="hud-btn icon-btn"
+          id="btnPause"
+          aria-label="Pause game"
+          title="Pause (P)"
+        >
+          PAUSE
+        </button>
+      </div>
+    </header>
+
+    <section class="overlay-backdrop" id="startOverlay" aria-modal="true" role="dialog">
+      <div class="overlay-card">
+        <p class="eyebrow">CELESTIAL HOROLOGY</p>
+        <h1 class="game-title">The Last Bearing</h1>
+        <p class="game-subtitle">
+          Align the brass escapement to seat falling starlight bearings and deflect rust cinders before the central jewel fails.
+        </p>
+
+        <div class="legend-grid" aria-label="Mechanics guide">
+          <div class="legend-item">
+            <span class="swatch swatch-gold"></span>
+            <div>
+              <strong>Seat Bearings</strong>
+              <span>Catch gold &amp; sapphire jewels inside the glowing notch.</span>
+            </div>
+          </div>
+          <div class="legend-item">
+            <span class="swatch swatch-cinder"></span>
+            <div>
+              <strong>Deflect Cinders</strong>
+              <span>Block corroded shards with the solid brass rim.</span>
+            </div>
+          </div>
+          <div class="legend-item">
+            <span class="swatch swatch-cyan"></span>
+            <div>
+              <strong>Chrono-Pulse</strong>
+              <span>Charge the mainspring, then tap Pulse, click, or press Space.</span>
+            </div>
+          </div>
+        </div>
+
+        <p class="controls-hint">
+          Aim: Mouse, Touch Drag, or A / D &bull; Pulse: Click, Space, or Pulse Button
+        </p>
+
+        <button type="button" class="primary-btn" id="btnStart">
+          WIND THE ASTROLABE
+        </button>
+      </div>
+    </section>
+
+    <section class="overlay-backdrop hidden" id="pauseOverlay" aria-modal="true" role="dialog">
+      <div class="overlay-card compact-card">
+        <p class="eyebrow">ESCAPEMENT LOCKED</p>
+        <h2 class="overlay-heading">Paused</h2>
+        <p class="game-subtitle">The celestial mechanism holds still.</p>
+        <div class="overlay-actions">
+          <button type="button" class="primary-btn" id="btnResume">RESUME</button>
+          <button type="button" class="secondary-btn" id="btnRestartFromPause">RESTART</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="overlay-backdrop hidden" id="gameOverOverlay" aria-modal="true" role="dialog">
+      <div class="overlay-card compact-card">
+        <p class="eyebrow">MAINSPRING FRACTURED</p>
+        <h2 class="overlay-heading">The Bearing Ceased</h2>
+
+        <div class="summary-grid">
+          <div class="summary-stat">
+            <span class="hud-label">FINAL SCORE</span>
+            <strong id="finalScore">0</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="hud-label">BEST</span>
+            <strong class="accent-gold" id="finalBest">0</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="hud-label">SEATED</span>
+            <strong id="finalSeated">0</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="hud-label">MAX CADENCE</span>
+            <strong id="finalMaxCombo">1x</strong>
+          </div>
+        </div>
+
+        <div class="overlay-actions">
+          <button type="button" class="primary-btn" id="btnRestart">RECALIBRATE</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="game.js" defer></script>
+</body>
+</html>

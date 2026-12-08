@@ -12,7 +12,13 @@
 
   const ENTITY_KIND = {
     STARLIGHT_BEARING: "starlight_bearing",
-    CINDER: "cinder",
+    MAINSPRING_COIL: "mainspring_coil",
+  };
+
+  const PATH_KIND = {
+    SPIRAL_INWARD: "spiral_inward",
+    ORBITAL_SWEEP: "orbital_sweep",
+    PENDULUM_ARC: "pendulum_arc",
   };
 
   const PALETTE = {
@@ -231,6 +237,7 @@
     },
     entities: [],
     particles: [],
+    impactEffects: [],
     floatingTexts: [],
     stars: [],
   };
@@ -498,6 +505,7 @@
     state.activeRingIndex = 0;
     state.entities = [];
     state.particles = [];
+    state.impactEffects = [];
     state.floatingTexts = [];
     state.screenShake = 0;
     state.flashAlpha = 0;
@@ -967,9 +975,10 @@
     let purifiedCount = 0;
     for (let i = state.entities.length - 1; i >= 0; i -= 1) {
       const entity = state.entities[i];
-      if (entity.kind === ENTITY_KIND.CINDER) {
+      if (entity.kind === ENTITY_KIND.MAINSPRING_COIL) {
         const pos = getEntityScreenPos(entity);
         spawnBurst(pos.x, pos.y, PALETTE.tealBright, 12, 140);
+        spawnImpactEffect(pos.x, pos.y, PALETTE.tealBright, 1.0);
         state.entities.splice(i, 1);
         purifiedCount += 1;
       }
@@ -996,19 +1005,116 @@
     syncHUD();
   }
 
+  function computeCoilCoordsAtAge(entity, age) {
+    if (entity.pathKind === PATH_KIND.ORBITAL_SWEEP) {
+      if (age <= entity.sweepDuration) {
+        return {
+          radiusNorm: entity.startRadiusNorm,
+          angle: normalizeAngle(entity.startAngle + entity.sweepDir * entity.angularDrift * age),
+        };
+      }
+      const tIn = age - entity.sweepDuration;
+      return {
+        radiusNorm: entity.startRadiusNorm - entity.radialSpeed * tIn,
+        angle: normalizeAngle(
+          entity.startAngle +
+            entity.sweepDir * entity.angularDrift * entity.sweepDuration +
+            entity.sweepDir * entity.angularDrift * 0.45 * tIn
+        ),
+      };
+    }
+
+    if (entity.pathKind === PATH_KIND.PENDULUM_ARC) {
+      return {
+        radiusNorm: entity.startRadiusNorm - entity.radialSpeed * 0.85 * age,
+        angle: normalizeAngle(
+          entity.startAngle + Math.sin(age * entity.pendulumFreq) * entity.pendulumAmp
+        ),
+      };
+    }
+
+    return {
+      radiusNorm: entity.startRadiusNorm - entity.radialSpeed * age,
+      angle: normalizeAngle(entity.startAngle + entity.angularDrift * age),
+    };
+  }
+
   function spawnEntity() {
     const cfg = getLevelConfig(state.currentLevel);
-    const kind =
-      Math.random() < cfg.cinderRatio ? ENTITY_KIND.CINDER : ENTITY_KIND.STARLIGHT_BEARING;
+    const isHazard = Math.random() < cfg.cinderRatio;
+
+    if (!isHazard) {
+      const startAngle = Math.random() * TAU - Math.PI;
+      state.entities.push({
+        kind: ENTITY_KIND.STARLIGHT_BEARING,
+        angle: startAngle,
+        radiusNorm: 0.96,
+        radialSpeed: 0.2 + cfg.level * 0.014,
+        angularDrift: (Math.random() < 0.5 ? 1 : -1) * (0.12 + Math.random() * 0.14),
+        spin: Math.random() * TAU,
+        age: 0,
+        telegraphTimer: 0,
+        telegraphDuration: 0,
+        hitCooldown: 0,
+      });
+      return;
+    }
+
+    const pathRoll = Math.random();
+    let pathKind = PATH_KIND.SPIRAL_INWARD;
+    if (pathRoll < 0.36 && layout.ringRadii.length > 0) {
+      pathKind = PATH_KIND.ORBITAL_SWEEP;
+    } else if (pathRoll < 0.7) {
+      pathKind = PATH_KIND.PENDULUM_ARC;
+    }
+
+    const telegraphDuration = Math.max(1.05, 1.42 - cfg.level * 0.06);
+    const sweepSign = Math.random() < 0.5 ? 1 : -1;
+
+    let startRadiusNorm = 0.95;
+    let startAngle = Math.random() * TAU - Math.PI;
+    let angularDrift = sweepSign * (0.22 + cfg.level * 0.03);
+
+    if (pathKind === PATH_KIND.ORBITAL_SWEEP) {
+      const targetRingIdx = Math.floor(Math.random() * layout.ringRadii.length);
+      startRadiusNorm = layout.ringRadii[targetRingIdx] / layout.dialRadius;
+      // Spawn well away from the player's pointer so they can read the sweep and react.
+      startAngle = normalizeAngle(
+        state.ringAngles[targetRingIdx] + sweepSign * (1.35 + Math.random() * 0.7)
+      );
+      angularDrift = 0.78 + cfg.level * 0.06;
+    }
 
     state.entities.push({
-      kind,
-      angle: Math.random() * TAU - Math.PI,
-      radiusNorm: 0.98,
-      radialSpeed: kind === ENTITY_KIND.CINDER ? 0.18 + cfg.level * 0.024 : 0.21 + cfg.level * 0.015,
-      angularDrift: (Math.random() < 0.5 ? 1 : -1) * (0.12 + Math.random() * 0.16),
+      kind: ENTITY_KIND.MAINSPRING_COIL,
+      pathKind,
+      startAngle,
+      startRadiusNorm,
+      angle: startAngle,
+      radiusNorm: startRadiusNorm,
+      radialSpeed: 0.16 + cfg.level * 0.02,
+      angularDrift,
+      sweepDir: sweepSign,
+      sweepDuration: 1.75,
+      pendulumAmp: 0.44,
+      pendulumFreq: 2.25,
       spin: Math.random() * TAU,
+      age: 0,
+      telegraphTimer: telegraphDuration,
+      telegraphDuration,
       hitCooldown: 0,
+    });
+  }
+
+  function spawnImpactEffect(x, y, color, scale = 1) {
+    state.impactEffects.push({
+      x,
+      y,
+      radius: 8 * scale,
+      maxRadius: 42 * scale,
+      life: 0.34,
+      maxLife: 0.34,
+      color,
     });
   }
 
@@ -1061,6 +1167,10 @@
     state.alignmentState.allAligned =
       state.alignmentState.rings.length > 0 &&
       lockedCount === state.alignmentState.rings.length;
+    state.triangulationState.inToleranceCount = alignedCount;
+    state.triangulationState.allReady =
+      state.alignmentState.rings.length > 0 &&
+      alignedCount === state.alignmentState.rings.length;
   }
 
   function updateSprings(dt) {
@@ -1279,10 +1389,23 @@
 
     for (let i = state.entities.length - 1; i >= 0; i -= 1) {
       const entity = state.entities[i];
-      entity.radiusNorm -= entity.radialSpeed * dt * speedScale;
-      entity.angle = normalizeAngle(entity.angle + entity.angularDrift * dt * speedScale);
-      entity.spin += dt * 2.4;
+      entity.spin += dt * 3.2;
       entity.hitCooldown = Math.max(0, entity.hitCooldown - dt);
+
+      if (entity.kind === ENTITY_KIND.MAINSPRING_COIL) {
+        if (entity.telegraphTimer > 0) {
+          entity.telegraphTimer = Math.max(0, entity.telegraphTimer - dt * speedScale);
+          continue;
+        }
+        entity.age += dt * speedScale;
+        const coords = computeCoilCoordsAtAge(entity, entity.age);
+        entity.radiusNorm = coords.radiusNorm;
+        entity.angle = coords.angle;
+      } else {
+        entity.age += dt * speedScale;
+        entity.radiusNorm -= entity.radialSpeed * dt * speedScale;
+        entity.angle = normalizeAngle(entity.angle + entity.angularDrift * dt * speedScale);
+      }
 
       const pos = getEntityScreenPos(entity);
 
@@ -1290,8 +1413,9 @@
         let consumed = false;
         for (let rIdx = 0; rIdx < layout.ringRadii.length; rIdx += 1) {
           const ringNorm = layout.ringRadii[rIdx] / layout.dialRadius;
-          if (Math.abs(entity.radiusNorm - ringNorm) <= 0.028) {
+          if (Math.abs(entity.radiusNorm - ringNorm) <= 0.032) {
             const nearPointer = angleDiff(entity.angle, state.ringAngles[rIdx]) <= 0.34;
+            const nearTargetSocket = angleDiff(entity.angle, state.targetBearings[rIdx]) <= 0.24;
             const ringState = state.alignmentState.rings[rIdx];
 
             if (entity.kind === ENTITY_KIND.STARLIGHT_BEARING && nearPointer) {
@@ -1300,38 +1424,61 @@
               state.pulseCharge = Math.min(100, state.pulseCharge + 18);
               state.springPositions[rIdx].velocity += 2.2;
               spawnBurst(pos.x, pos.y, PALETTE.tealBright, 12, 130);
+              spawnImpactEffect(pos.x, pos.y, PALETTE.tealBright, 0.9);
               addFloatingText(pos.x, pos.y, "+2.5s DAWN", PALETTE.tealBright);
               playSound("bearing_collect");
-              state.entities.splice(i, 1);
-              consumed = true;
-              break;
-            }
-
-            if (entity.kind === ENTITY_KIND.CINDER && ringState.locked) {
-              state.score += 20;
-              state.springPositions[rIdx].velocity -= 2.4;
-              spawnBurst(pos.x, pos.y, PALETTE.brassBright, 9, 110);
-              addFloatingText(pos.x, pos.y, "+20 BLOCKED", PALETTE.brassBright);
-              playSound("deflect");
+              syncHUD();
               state.entities.splice(i, 1);
               consumed = true;
               break;
             }
 
             if (
-              entity.kind === ENTITY_KIND.CINDER &&
+              entity.kind === ENTITY_KIND.MAINSPRING_COIL &&
+              ringState.locked &&
+              (nearPointer || nearTargetSocket)
+            ) {
+              state.score += 25;
+              state.springPositions[rIdx].velocity -= 2.8;
+              entity.hitCooldown = 0.5;
+              spawnBurst(pos.x, pos.y, PALETTE.brassBright, 10, 120);
+              spawnImpactEffect(pos.x, pos.y, PALETTE.brassBright, 0.85);
+              addFloatingText(pos.x, pos.y, "+25 DEFLECTED", PALETTE.brassBright);
+              playSound("deflect");
+              syncHUD();
+              state.entities.splice(i, 1);
+              consumed = true;
+              break;
+            }
+
+            if (
+              entity.kind === ENTITY_KIND.MAINSPRING_COIL &&
               !ringState.locked &&
-              nearPointer &&
+              (nearPointer || nearTargetSocket) &&
               state.collisionCooldowns.ringBump[rIdx] <= 0
             ) {
-              const pushSign = Math.random() < 0.5 ? 1 : -1;
-              state.ringAngles[rIdx] = normalizeAngle(state.ringAngles[rIdx] + pushSign * 0.34);
-              state.springPositions[rIdx].velocity -= 5.2;
-              state.collisionCooldowns.ringBump[rIdx] = 0.65;
-              entity.hitCooldown = 0.5;
-              spawnBurst(pos.x, pos.y, PALETTE.cinderGlow, 11, 135);
-              addFloatingText(pos.x, pos.y, "RING BUMPED", PALETTE.cinderGlow);
+              // Knock the unlocked ring decisively out of alignment away from its target bearing.
+              const awaySign =
+                normalizeAngle(state.ringAngles[rIdx] - state.targetBearings[rIdx]) >= 0 ? 1 : -1;
+              state.ringAngles[rIdx] = normalizeAngle(state.ringAngles[rIdx] + awaySign * 0.42);
+              ringState.dwell = 0;
+              ringState.inZone = false;
+              ringState.error = angleDiff(state.ringAngles[rIdx], state.targetBearings[rIdx]);
+              state.springPositions[rIdx].rest = 0;
+              state.springPositions[rIdx].velocity -= 7.2;
+
+              state.collisionCooldowns.ringBump[rIdx] = 0.75;
+              entity.hitCooldown = 0.55;
+              state.screenShake = Math.max(state.screenShake, 6.5);
+              state.flashAlpha = Math.max(state.flashAlpha, 0.16);
+              state.flashColor = PALETTE.cinderGlow;
+
+              recomputeAlignmentSummary();
+              spawnBurst(pos.x, pos.y, PALETTE.cinderGlow, 14, 150);
+              spawnImpactEffect(pos.x, pos.y, PALETTE.cinderGlow, 1.15);
+              addFloatingText(pos.x, pos.y, "COIL IMPACT", PALETTE.cinderGlow);
               playSound("spring_bump");
+              syncHUD();
               state.entities.splice(i, 1);
               consumed = true;
               break;
@@ -1341,14 +1488,18 @@
         if (consumed) continue;
       }
 
-      if (entity.radiusNorm <= hubNorm + 0.015) {
-        if (entity.kind === ENTITY_KIND.CINDER && state.collisionCooldowns.damage <= 0) {
+      if (entity.radiusNorm <= hubNorm + 0.018) {
+        if (entity.kind === ENTITY_KIND.MAINSPRING_COIL && state.collisionCooldowns.damage <= 0) {
           state.integrity = Math.max(0, state.integrity - 1);
-          state.collisionCooldowns.damage = 0.85;
+          state.collisionCooldowns.damage = 0.9;
           state.screenShake = 11;
           state.flashAlpha = 0.28;
           state.flashColor = PALETTE.cinder;
+          for (let s = 0; s < state.springPositions.length; s += 1) {
+            state.springPositions[s].velocity -= 3.6;
+          }
           spawnBurst(pos.x, pos.y, PALETTE.cinder, 18, 175);
+          spawnImpactEffect(layout.centerX, layout.centerY, PALETTE.cinder, 1.35);
           addFloatingText(
             layout.centerX,
             layout.centerY - layout.hubRadius * 1.4,
@@ -1356,10 +1507,11 @@
             PALETTE.cinderGlow
           );
           playSound("damage");
+          syncHUD();
 
           if (state.integrity <= 0) {
             state.entities.splice(i, 1);
-            triggerGameOver("All bearing seals fractured under cinder impacts.");
+            triggerGameOver("All bearing seals fractured under mainspring coil impacts.");
             return;
           }
         }
@@ -1378,6 +1530,16 @@
       p.life -= dt;
       if (p.life <= 0) {
         state.particles.splice(i, 1);
+      }
+    }
+
+    for (let i = state.impactEffects.length - 1; i >= 0; i -= 1) {
+      const fx = state.impactEffects[i];
+      fx.life -= dt;
+      const progress = 1 - Math.max(0, fx.life / fx.maxLife);
+      fx.radius = 8 + (fx.maxRadius - 8) * progress;
+      if (fx.life <= 0) {
+        state.impactEffects.splice(i, 1);
       }
     }
 
@@ -2163,34 +2325,118 @@
     ctx.restore();
   }
 
+  function drawCoilTelegraph(entity) {
+    const isTelegraphing = entity.telegraphTimer > 0;
+    const previewSpan = isTelegraphing ? 1.8 : 0.95;
+    const step = 0.14;
+    const baseAge = entity.age;
+
+    ctx.save();
+    ctx.beginPath();
+    let started = false;
+    for (let t = 0; t <= previewSpan; t += step) {
+      const sample = computeCoilCoordsAtAge(entity, baseAge + t);
+      if (sample.radiusNorm <= 0.14) break;
+      const r = sample.radiusNorm * layout.dialRadius;
+      const px = layout.centerX + Math.cos(sample.angle) * r;
+      const py = layout.centerY + Math.sin(sample.angle) * r;
+      if (!started) {
+        ctx.moveTo(px, py);
+        started = true;
+      } else {
+        ctx.lineTo(px, py);
+      }
+    }
+    ctx.strokeStyle = isTelegraphing
+      ? "rgba(242, 139, 115, 0.58)"
+      : "rgba(217, 83, 79, 0.24)";
+    ctx.lineWidth = isTelegraphing ? 2 : 1.4;
+    ctx.setLineDash([4, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (isTelegraphing) {
+      const pos = getEntityScreenPos(entity);
+      const progress = 1 - entity.telegraphTimer / Math.max(0.01, entity.telegraphDuration);
+      const ringR = Math.max(10, layout.dialRadius * (0.09 - progress * 0.05));
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, ringR, 0, TAU);
+      ctx.strokeStyle = `rgba(242, 139, 115, ${(0.35 + progress * 0.6).toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, Math.max(4, layout.dialRadius * 0.018), 0, TAU);
+      ctx.fillStyle = PALETTE.cinderGlow;
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawMainspringCoilSprite(entity, pos, radius) {
+    const pulse = 1 + 0.14 * Math.sin(entity.age * 9 + entity.spin);
+
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    ctx.rotate(entity.spin);
+
+    // Outer tension halo
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 1.15, 0, TAU);
+    ctx.fillStyle = "rgba(217, 83, 79, 0.16)";
+    ctx.fill();
+
+    // Multi-turn animated coiled spring spiral
+    const turns = 2.6;
+    const steps = 38;
+    ctx.beginPath();
+    for (let s = 0; s <= steps; s += 1) {
+      const t = s / steps;
+      const a = t * turns * TAU;
+      const rr = radius * (0.2 + t * 0.85 * pulse);
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr;
+      if (s === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = PALETTE.cinderGlow;
+    ctx.lineWidth = Math.max(2, radius * 0.22);
+    ctx.lineCap = "round";
+    ctx.shadowColor = "rgba(217, 83, 79, 0.85)";
+    ctx.shadowBlur = 10;
+    ctx.stroke();
+
+    // Inner steel/brass spring wire highlight
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = PALETTE.brassBright;
+    ctx.lineWidth = Math.max(1, radius * 0.09);
+    ctx.stroke();
+
+    // Glowing ember arbor pin in center of coil
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(2.6, radius * 0.26), 0, TAU);
+    ctx.fillStyle = PALETTE.cinder;
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function drawEntities() {
     for (let i = 0; i < state.entities.length; i += 1) {
       const entity = state.entities[i];
       const pos = getEntityScreenPos(entity);
-      const radius = Math.max(6, 0.028 * layout.dialRadius);
+      const radius = Math.max(7, 0.032 * layout.dialRadius);
 
-      ctx.save();
-      ctx.translate(pos.x, pos.y);
-
-      if (entity.kind === ENTITY_KIND.CINDER) {
-        ctx.rotate(entity.spin);
-        ctx.fillStyle = PALETTE.cinder;
-        ctx.strokeStyle = PALETTE.cinderGlow;
-        ctx.lineWidth = 1.6;
-        ctx.shadowColor = "rgba(217, 83, 79, 0.75)";
-        ctx.shadowBlur = 10;
-        ctx.beginPath();
-        const spikes = 6;
-        for (let s = 0; s < spikes * 2; s += 1) {
-          const r = s % 2 === 0 ? radius * 1.18 : radius * 0.58;
-          const a = (s / (spikes * 2)) * TAU;
-          if (s === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      if (entity.kind === ENTITY_KIND.MAINSPRING_COIL) {
+        drawCoilTelegraph(entity);
+        if (entity.telegraphTimer > 0) {
+          continue;
         }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+        drawMainspringCoilSprite(entity, pos, radius);
       } else {
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
         const grad = ctx.createRadialGradient(-radius * 0.3, -radius * 0.3, 1, 0, 0, radius);
         grad.addColorStop(0, PALETTE.enamelIvory);
         grad.addColorStop(0.45, PALETTE.tealBright);
@@ -2199,11 +2445,10 @@
         ctx.shadowBlur = 12;
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(0, 0, radius, 0, TAU);
+        ctx.arc(0, 0, radius * 0.9, 0, TAU);
         ctx.fill();
+        ctx.restore();
       }
-
-      ctx.restore();
     }
   }
 
@@ -2214,6 +2459,19 @@
       ctx.arc(layout.centerX, layout.centerY, state.pulseWave.radiusNorm * layout.dialRadius, 0, TAU);
       ctx.strokeStyle = `rgba(45, 212, 191, ${state.pulseWave.alpha.toFixed(3)})`;
       ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (let i = 0; i < state.impactEffects.length; i += 1) {
+      const fx = state.impactEffects[i];
+      const alpha = Math.max(0, fx.life / fx.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(fx.x, fx.y, fx.radius, 0, TAU);
+      ctx.strokeStyle = fx.color;
+      ctx.lineWidth = 2.5;
       ctx.stroke();
       ctx.restore();
     }

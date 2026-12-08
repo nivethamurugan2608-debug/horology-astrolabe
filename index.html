@@ -71,11 +71,14 @@
           <span class="pulse-fill" id="pulseFill"></span>
           <span class="pulse-text" id="pulseText">PULSE 0%</span>
         </button>
-        <button type="button" class="hud-btn icon-btn" id="btnMute" aria-label="Toggle sound" title="Mute / Unmute (M)">
+        <button type="button" class="hud-btn icon-btn" id="btnMute" aria-pressed="false" aria-label="Toggle sound" title="Mute / Unmute (M)">
           SFX ON
         </button>
         <button type="button" class="hud-btn icon-btn" id="btnPause" aria-label="Pause game" title="Pause (P)">
           PAUSE
+        </button>
+        <button type="button" class="hud-btn icon-btn" id="btnRestartHud" aria-label="Restart playthrough" title="Restart">
+          RESTART
         </button>
       </div>
     </header>
@@ -267,13 +270,26 @@
       <div class="briefing-text" id="briefingText">Lock both star-bearings.</div>
     </aside>
 
+    <div class="warning-banner hidden" id="hudWarningBanner" role="status" aria-live="assertive"></div>
+
     <footer class="play-footer" id="playFooter" aria-live="polite">
       <div class="footer-telemetry-row">
-        <div class="ring-status-row" id="hudRingPills" aria-label="Ring alignment status"></div>
+        <div class="ring-status-row" id="hudRingPills" aria-label="Select and monitor rings"></div>
         <span class="lever-badge" id="hudLeverState">LEVER CLEAR</span>
       </div>
+      <div class="touch-controls-row" aria-label="Ring rotation controls">
+        <button type="button" class="touch-ctrl-btn" id="btnRotateCCW" aria-label="Rotate selected ring counter-clockwise">
+          ↺ TURN -
+        </button>
+        <button type="button" class="touch-ctrl-btn" id="btnNextRing" aria-label="Select next ring">
+          NEXT RING
+        </button>
+        <button type="button" class="touch-ctrl-btn" id="btnRotateCW" aria-label="Rotate selected ring clockwise">
+          TURN + ↻
+        </button>
+      </div>
       <p class="live-controls-hint" id="liveControlsHint">
-        Drag ring or W/S + A/D &bull; Shift / Q,E / FINE: Precise &bull; Space / Release: Lock &bull; C: Pulse
+        Drag ring, tap ↺ / ↻, or W/S + A/D &bull; Shift / Q,E / FINE: Precise &bull; Space / Release: Lock &bull; C: Pulse
       </p>
     </footer>
   </main>

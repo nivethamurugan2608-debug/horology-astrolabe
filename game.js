@@ -161,6 +161,10 @@
 
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
+  const reducedMotionQuery =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
 
   const dom = {
     hudLevel: document.getElementById("hudLevel"),
@@ -175,6 +179,7 @@
     hudSeals: document.getElementById("hudSeals"),
     hudTriangulation: document.getElementById("hudTriangulation"),
     hudRingPills: document.getElementById("hudRingPills"),
+    hudWarningBanner: document.getElementById("hudWarningBanner"),
     levelBriefing: document.getElementById("levelBriefing"),
     briefingTitle: document.getElementById("briefingTitle"),
     briefingText: document.getElementById("briefingText"),
@@ -186,6 +191,10 @@
     pulseText: document.getElementById("pulseText"),
     btnMute: document.getElementById("btnMute"),
     btnPause: document.getElementById("btnPause"),
+    btnRestartHud: document.getElementById("btnRestartHud"),
+    btnRotateCCW: document.getElementById("btnRotateCCW"),
+    btnNextRing: document.getElementById("btnNextRing"),
+    btnRotateCW: document.getElementById("btnRotateCW"),
     startOverlay: document.getElementById("startOverlay"),
     pauseOverlay: document.getElementById("pauseOverlay"),
     levelCompleteOverlay: document.getElementById("levelCompleteOverlay"),
@@ -235,6 +244,7 @@
 
   const state = {
     mode: GAME_STATE.TITLE,
+    reducedMotion: Boolean(reducedMotionQuery && reducedMotionQuery.matches),
     currentLevel: 1,
     elapsedTime: 0,
     totalElapsedTime: 0,
@@ -264,6 +274,11 @@
       penaltiesApplied: 0,
       accuracySum: 0,
       locksScored: 0,
+    },
+    warning: {
+      text: "",
+      tone: "alert",
+      timer: 0,
     },
     ringAngles: [],
     targetBearings: [],
@@ -308,6 +323,7 @@
       left: false,
       right: false,
       shift: false,
+      touchDir: 0,
       holdTime: 0,
     },
     pointer: {
@@ -424,8 +440,15 @@
   function buildRingPills(ringCount) {
     dom.hudRingPills.innerHTML = "";
     for (let i = 0; i < ringCount; i += 1) {
-      const pill = document.createElement("span");
+      const pill = document.createElement("button");
+      pill.type = "button";
       pill.className = "ring-pill";
+      pill.setAttribute("aria-label", `Select ring ${i + 1}`);
+      pill.addEventListener("click", () => {
+        if (!isGameplayInputActive()) return;
+        selectRing(i);
+        syncHUD();
+      });
       dom.hudRingPills.appendChild(pill);
     }
   }
@@ -459,15 +482,15 @@
     layout.dpr = dpr;
 
     const isCompact = width <= 700;
-    const topHudClearance = isCompact ? 102 : 70;
-    const bottomFooterClearance = isCompact ? 132 : 60;
-    const usableHeight = Math.max(180, height - topHudClearance - bottomFooterClearance);
+    const topHudClearance = isCompact ? 114 : 74;
+    const bottomFooterClearance = isCompact ? 186 : 114;
+    const usableHeight = Math.max(170, height - topHudClearance - bottomFooterClearance);
     const usableWidth = Math.max(220, width - 24);
 
     const maxRadiusVertical = usableHeight / 2.38;
     const maxRadiusHorizontal = usableWidth / 2.28;
 
-    layout.dialRadius = Math.max(82, Math.min(maxRadiusVertical, maxRadiusHorizontal));
+    layout.dialRadius = Math.max(76, Math.min(maxRadiusVertical, maxRadiusHorizontal));
     layout.centerX = width * 0.5;
     layout.centerY = topHudClearance + usableHeight * 0.52;
     layout.hubRadius = layout.dialRadius * 0.145;
@@ -565,7 +588,7 @@
     }
   }
 
-  /* -------------------- Math & Formatting Helpers -------------------- */
+  /* -------------------- Math, Warnings & Helpers -------------------- */
 
   function normalizeAngle(angle) {
     let a = angle % TAU;
@@ -597,6 +620,19 @@
     return `${state.waterSystem.phaseName} ${secs}s`;
   }
 
+  function showWarningBanner(text, tone = "alert", duration = 2.4) {
+    state.warning.text = text;
+    state.warning.tone = tone;
+    state.warning.timer = duration;
+  }
+
+  function triggerVisualShakeAndFlash(shake, flashAlpha, flashColor) {
+    if (state.reducedMotion) return;
+    state.screenShake = Math.max(state.screenShake, shake);
+    state.flashAlpha = Math.max(state.flashAlpha, flashAlpha);
+    state.flashColor = flashColor;
+  }
+
   /* -------------------- State Transitions & Level Setup -------------------- */
 
   function isGameplayInputActive() {
@@ -607,6 +643,7 @@
     state.keys.left = false;
     state.keys.right = false;
     state.keys.shift = false;
+    state.keys.touchDir = 0;
     state.keys.holdTime = 0;
     state.pointer.isDown = false;
     state.pointer.pointerId = null;
@@ -646,6 +683,11 @@
       penaltiesApplied: 0,
       accuracySum: 0,
       locksScored: 0,
+    };
+    state.warning = {
+      text: "",
+      tone: "alert",
+      timer: 0,
     };
     state.calmTimer = 0;
     state.pulseWave = null;
@@ -892,6 +934,7 @@
   function toggleMute() {
     state.muted = !state.muted;
     dom.btnMute.textContent = state.muted ? "SFX OFF" : "SFX ON";
+    dom.btnMute.setAttribute("aria-pressed", state.muted ? "true" : "false");
     if (!state.muted) {
       ensureAudioContext();
       playSound("bearing_collect");
@@ -914,16 +957,55 @@
       state.mode === GAME_STATE.ACTIVE_LEVEL || state.mode === GAME_STATE.PAUSED;
     dom.btnPause.disabled = !canPause;
     dom.btnPause.textContent = state.mode === GAME_STATE.PAUSED ? "RESUME" : "PAUSE";
+    dom.btnRestartHud.disabled =
+      state.mode === GAME_STATE.TITLE || state.mode === GAME_STATE.GAME_OVER;
+  }
+
+  function syncWarningBanner(cfg) {
+    if (state.mode !== GAME_STATE.ACTIVE_LEVEL) {
+      dom.hudWarningBanner.classList.add("hidden");
+      return;
+    }
+
+    let message = "";
+    let tone = "alert";
+
+    if (state.warning.timer > 0 && state.warning.text) {
+      message = state.warning.text;
+      tone = state.warning.tone;
+    } else if (state.timeUntilDawn <= 12) {
+      message = `⚠ DAWN IN ${Math.ceil(state.timeUntilDawn)}s — LOCK BEARINGS`;
+      tone = "alert";
+    } else if (state.waterSystem.leverSubmerged) {
+      message = `▼ LEVER SUBMERGED: ${cfg.submergedLabel}`;
+      tone = "tide";
+    } else if (
+      !state.waterSystem.leverSubmerged &&
+      !state.waterSystem.singleSurgeDone &&
+      state.waterSystem.nextSurgeCountdown > 0 &&
+      state.waterSystem.nextSurgeCountdown <= 4
+    ) {
+      message = `▲ WATER SURGE IN ${Math.ceil(state.waterSystem.nextSurgeCountdown)}s`;
+      tone = "tide";
+    }
+
+    if (message) {
+      dom.hudWarningBanner.textContent = message;
+      dom.hudWarningBanner.classList.toggle("warn-tide", tone === "tide");
+      dom.hudWarningBanner.classList.remove("hidden");
+    } else {
+      dom.hudWarningBanner.classList.add("hidden");
+    }
   }
 
   function syncHUD() {
     const cfg = getLevelConfig(state.currentLevel);
     dom.hudLevel.textContent = `${state.currentLevel}/${LEVELS.length}`;
-    dom.hudDawn.textContent = formatCountdown(state.timeUntilDawn);
-    dom.hudDawn.classList.toggle(
-      "dawn-urgent",
-      state.mode === GAME_STATE.ACTIVE_LEVEL && state.timeUntilDawn <= 12
-    );
+    const dawnFormatted = formatCountdown(state.timeUntilDawn);
+    const dawnUrgent =
+      state.mode === GAME_STATE.ACTIVE_LEVEL && state.timeUntilDawn <= 12;
+    dom.hudDawn.textContent = dawnUrgent ? `⚠ ${dawnFormatted}` : dawnFormatted;
+    dom.hudDawn.classList.toggle("dawn-urgent", dawnUrgent);
 
     const activeIdx = Math.min(state.activeRingIndex, state.ringAngles.length - 1);
     if (activeIdx >= 0) {
@@ -945,7 +1027,7 @@
       dom.hudNextSurge.classList.add("surge-imminent");
     } else {
       const surgeSec = Math.max(0, Math.ceil(state.waterSystem.nextSurgeCountdown));
-      dom.hudNextSurge.textContent = `${surgeSec}s`;
+      dom.hudNextSurge.textContent = surgeSec <= 5 ? `▲ ${surgeSec}s` : `${surgeSec}s`;
       dom.hudNextSurge.classList.toggle("surge-imminent", surgeSec <= 5);
     }
 
@@ -954,10 +1036,10 @@
     dom.hudLeverState.classList.toggle("submerged", submerged && !isBlocked);
     dom.hudLeverState.classList.toggle("blocked", isBlocked);
     dom.hudLeverState.textContent = isBlocked
-      ? `LEVER BLOCKED: ${cfg.submergedLabel}`
+      ? `✕ BLOCKED: ${cfg.submergedLabel}`
       : submerged
-        ? `SUBMERGED: ${cfg.submergedLabel}`
-        : `LEVER CLEAR • SURGE: ${cfg.submergedLabel}`;
+        ? `▼ SUBMERGED: ${cfg.submergedLabel}`
+        : `▲ CLEAR • SURGE: ${cfg.submergedLabel}`;
 
     dom.hudScore.textContent = state.score.toLocaleString();
     dom.hudBest.textContent = state.bestScore.toLocaleString();
@@ -974,14 +1056,16 @@
       if (!ringState) continue;
       const curDeg = angleToCompassDegrees(state.ringAngles[i]);
       const tgtDeg = angleToCompassDegrees(state.targetBearings[i]);
+      const activePrefix = i === state.activeRingIndex ? "▸ " : "";
       pill.classList.toggle("active", i === state.activeRingIndex);
       pill.classList.toggle("aligned", ringState.inZone && !ringState.locked);
       pill.classList.toggle("locked", ringState.locked);
+      pill.setAttribute("aria-pressed", i === state.activeRingIndex ? "true" : "false");
       pill.textContent = ringState.locked
-        ? `R${i + 1} ${tgtDeg}°/${tgtDeg}° LOCKED`
+        ? `${activePrefix}R${i + 1} ✓ LOCKED`
         : ringState.inZone
-          ? `R${i + 1} ${curDeg}°→${tgtDeg}° READY`
-          : `R${i + 1} ${curDeg}°→${tgtDeg}°`;
+          ? `${activePrefix}R${i + 1} ${curDeg}°→${tgtDeg}° READY`
+          : `${activePrefix}R${i + 1} ${curDeg}°→${tgtDeg}°`;
     }
 
     const triCount = state.triangulationState.inToleranceCount;
@@ -993,11 +1077,11 @@
     dom.hudTriangulation.classList.toggle("rejected", isRejected);
     dom.hudTriangulation.classList.toggle("in-tolerance", !isRejected && triCount > 0);
     if (isRejected) {
-      dom.hudTriangulation.textContent = "RELEASE REJECTED";
+      dom.hudTriangulation.textContent = "✕ RELEASE REJECTED";
     } else if (hasAlignedUnlocked) {
-      dom.hudTriangulation.textContent = `TRIANGULATION ${triCount}/${cfg.ringCount} • READY`;
+      dom.hudTriangulation.textContent = `◆ TRIANGULATION ${triCount}/${cfg.ringCount} • READY`;
     } else {
-      dom.hudTriangulation.textContent = `TRIANGULATION ${triCount}/${cfg.ringCount}`;
+      dom.hudTriangulation.textContent = `◇ TRIANGULATION ${triCount}/${cfg.ringCount}`;
     }
 
     const isFine = state.fineMode || state.keys.shift;
@@ -1008,11 +1092,24 @@
 
     const releaseAccess = getReleaseAccess();
     dom.btnRelease.disabled = !isGameplayInputActive() || !releaseAccess.allowed;
+    dom.btnRelease.textContent = !releaseAccess.allowed
+      ? "JAMMED"
+      : hasAlignedUnlocked
+        ? "LOCK ✓"
+        : "RELEASE";
     dom.btnRelease.classList.toggle(
       "ready",
       hasAlignedUnlocked && !isRejected && releaseAccess.allowed
     );
     dom.btnRelease.classList.toggle("rejected", isRejected || !releaseAccess.allowed);
+
+    const activeLocked =
+      state.alignmentState.rings[activeIdx] && state.alignmentState.rings[activeIdx].locked;
+    const activeRotAccess = getRotationAccess(null, false);
+    const canTurn = isGameplayInputActive() && !activeLocked && activeRotAccess.allowed;
+    dom.btnRotateCCW.disabled = !canTurn;
+    dom.btnRotateCW.disabled = !canTurn;
+    dom.btnNextRing.disabled = !isGameplayInputActive();
 
     const chargePct = Math.min(100, Math.floor(state.pulseCharge));
     const pulseReady =
@@ -1024,6 +1121,8 @@
     dom.pulseText.textContent = pulseReady ? "PULSE READY" : `PULSE ${chargePct}%`;
     dom.btnPulse.disabled = !pulseReady;
     dom.btnPulse.classList.toggle("ready", pulseReady);
+
+    syncWarningBanner(cfg);
   }
 
   /* -------------------- Water & Lower Lever Helpers -------------------- */
@@ -1046,7 +1145,7 @@
       if (isUpperVernierKey || (pointerY !== null && pointerY <= getWaterlineY())) {
         return { allowed: true, factor: cfg.submergedSpeedFactor, reason: "" };
       }
-      return { allowed: false, factor: 0, reason: "LOWER ROUTE SUBMERGED" };
+      return { allowed: false, factor: 0, reason: "LOWER ROUTE SUBMERGED (USE UPPER / PULSE)" };
     }
     return { allowed: true, factor: cfg.submergedSpeedFactor, reason: "" };
   }
@@ -1067,7 +1166,8 @@
 
   function triggerLeverBlockedFeedback(message) {
     if (state.waterSystem.blockedFeedbackTimer <= 0) {
-      state.waterSystem.blockedFeedbackTimer = 0.6;
+      state.waterSystem.blockedFeedbackTimer = 0.65;
+      showWarningBanner(`✕ ${message}`, "alert", 2.2);
       addFloatingText(
         layout.centerX,
         getLowerLeverY() - 16,
@@ -1118,9 +1218,9 @@
     syncHUD();
   }
 
-  function nudgeActiveRing(direction) {
+  function nudgeActiveRing(direction, isUpperVernier = true) {
     if (!isGameplayInputActive()) return;
-    const access = getRotationAccess(null, true);
+    const access = getRotationAccess(null, isUpperVernier);
     if (!access.allowed) {
       triggerLeverBlockedFeedback(access.reason);
       return;
@@ -1128,7 +1228,9 @@
     const idx = state.activeRingIndex;
     const ringState = state.alignmentState.rings[idx];
     if (!ringState || ringState.locked) return;
-    const stepRad = ((1.5 * Math.PI) / 180) * access.factor;
+    const isFine = state.fineMode || state.keys.shift;
+    const baseDeg = isFine ? 1.5 : 6;
+    const stepRad = ((baseDeg * Math.PI) / 180) * access.factor;
     state.ringAngles[idx] = normalizeAngle(state.ringAngles[idx] + direction * stepRad);
     syncHUD();
   }
@@ -1174,7 +1276,9 @@
     const idx = state.activeRingIndex;
     if (state.alignmentState.rings[idx] && !state.alignmentState.rings[idx].locked) {
       state.ringAngles[idx] = normalizeAngle(state.ringAngles[idx] + delta);
-      state.waterSystem.leverAngle = Math.max(-0.4, Math.min(0.4, delta * 14));
+      if (!state.reducedMotion) {
+        state.waterSystem.leverAngle = Math.max(-0.4, Math.min(0.4, delta * 14));
+      }
     }
   }
 
@@ -1217,10 +1321,10 @@
       state.keys.right = true;
     } else if (key === "q") {
       event.preventDefault();
-      nudgeActiveRing(-1);
+      nudgeActiveRing(-1, true);
     } else if (key === "e") {
       event.preventDefault();
-      nudgeActiveRing(1);
+      nudgeActiveRing(1, true);
     } else if (key === "f") {
       event.preventDefault();
       togglePrecisionMode();
@@ -1239,6 +1343,9 @@
         syncHUD();
       }
     } else if (key === " " || event.code === "Space" || key === "enter") {
+      if (document.activeElement && document.activeElement.tagName === "BUTTON") {
+        return;
+      }
       event.preventDefault();
       attemptEscapementRelease();
     } else if (key === "c") {
@@ -1251,13 +1358,41 @@
     const key = event.key.toLowerCase();
     if (key === "arrowleft" || key === "a") {
       state.keys.left = false;
-      if (!state.keys.right) state.keys.holdTime = 0;
+      if (!state.keys.right && !state.keys.touchDir) state.keys.holdTime = 0;
     } else if (key === "arrowright" || key === "d") {
       state.keys.right = false;
-      if (!state.keys.left) state.keys.holdTime = 0;
+      if (!state.keys.left && !state.keys.touchDir) state.keys.holdTime = 0;
     } else if (key === "shift") {
       state.keys.shift = false;
     }
+  }
+
+  function bindTouchTurnButton(button, dir) {
+    const startTurn = (event) => {
+      if (!isGameplayInputActive()) return;
+      ensureAudioContext();
+      if (event.pointerType) {
+        event.preventDefault();
+      }
+      state.keys.touchDir = dir;
+      nudgeActiveRing(dir, false);
+    };
+    const stopTurn = () => {
+      if (state.keys.touchDir === dir) {
+        state.keys.touchDir = 0;
+        if (!state.keys.left && !state.keys.right) state.keys.holdTime = 0;
+      }
+    };
+
+    button.addEventListener("pointerdown", startTurn);
+    window.addEventListener("pointerup", stopTurn);
+    window.addEventListener("pointercancel", stopTurn);
+    button.addEventListener("keydown", (event) => {
+      if (event.key === " " || event.key === "Enter") {
+        event.preventDefault();
+        nudgeActiveRing(dir, false);
+      }
+    });
   }
 
   /* -------------------- Gameplay Simulation -------------------- */
@@ -1269,17 +1404,19 @@
     state.pulseCharge = 0;
     state.collisionCooldowns.pulse = 0.75;
     state.calmTimer = 2.8;
-    state.pulseWave = {
-      radiusNorm: 0.14,
-      alpha: 1,
-    };
-    state.flashAlpha = 0.22;
-    state.flashColor = PALETTE.teal;
-    state.screenShake = Math.max(state.screenShake, 5);
+    state.pulseWave = state.reducedMotion
+      ? null
+      : {
+          radiusNorm: 0.14,
+          alpha: 1,
+        };
+    triggerVisualShakeAndFlash(5, 0.2, PALETTE.teal);
     playSound("pulse");
 
-    for (let i = 0; i < state.springPositions.length; i += 1) {
-      state.springPositions[i].velocity += 3.4;
+    if (!state.reducedMotion) {
+      for (let i = 0; i < state.springPositions.length; i += 1) {
+        state.springPositions[i].velocity += 3.4;
+      }
     }
 
     let purifiedCount = 0;
@@ -1287,7 +1424,7 @@
       const entity = state.entities[i];
       if (entity.kind === ENTITY_KIND.MAINSPRING_COIL) {
         const pos = getEntityScreenPos(entity);
-        spawnBurst(pos.x, pos.y, PALETTE.tealBright, 12, 140);
+        spawnBurst(pos.x, pos.y, PALETTE.tealBright, 10, 130);
         spawnImpactEffect(pos.x, pos.y, PALETTE.tealBright, 1.0);
         state.entities.splice(i, 1);
         purifiedCount += 1;
@@ -1297,6 +1434,7 @@
     if (purifiedCount > 0) {
       const bonus = purifiedCount * 35;
       state.score += bonus;
+      showWarningBanner(`✦ CHRONO-PULSE: PURIFIED ${purifiedCount} COILS (+${bonus})`, "tide", 2.0);
       addFloatingText(
         layout.centerX,
         layout.centerY - layout.hubRadius * 1.5,
@@ -1304,6 +1442,7 @@
         PALETTE.tealBright
       );
     } else {
+      showWarningBanner("✦ CHRONO-PULSE: TIDE CALMED", "tide", 2.0);
       addFloatingText(
         layout.centerX,
         layout.centerY - layout.hubRadius * 1.5,
@@ -1415,6 +1554,7 @@
   }
 
   function spawnImpactEffect(x, y, color, scale = 1) {
+    if (state.reducedMotion) return;
     state.impactEffects.push({
       x,
       y,
@@ -1435,6 +1575,7 @@
   }
 
   function spawnBurst(x, y, color, count, maxSpeed) {
+    if (state.reducedMotion) return;
     for (let i = 0; i < count; i += 1) {
       const angle = Math.random() * TAU;
       const speed = 24 + Math.random() * maxSpeed;
@@ -1457,8 +1598,8 @@
       y,
       text,
       color,
-      life: 0.85,
-      maxLife: 0.85,
+      life: 0.95,
+      maxLife: 0.95,
     });
   }
 
@@ -1482,6 +1623,13 @@
   }
 
   function updateSprings(dt) {
+    if (state.reducedMotion) {
+      for (let i = 0; i < state.springPositions.length; i += 1) {
+        state.springPositions[i].displacement = state.springPositions[i].rest;
+        state.springPositions[i].velocity = 0;
+      }
+      return;
+    }
     const stiffness = 85;
     const damping = 9.5;
     for (let i = 0; i < state.springPositions.length; i += 1) {
@@ -1497,6 +1645,7 @@
     state.collisionCooldowns.damage = Math.max(0, state.collisionCooldowns.damage - dt);
     state.collisionCooldowns.pulse = Math.max(0, state.collisionCooldowns.pulse - dt);
     state.collisionCooldowns.release = Math.max(0, state.collisionCooldowns.release - dt);
+    state.warning.timer = Math.max(0, state.warning.timer - dt);
     state.triangulationState.rejectedTimer = Math.max(
       0,
       state.triangulationState.rejectedTimer - dt
@@ -1553,7 +1702,9 @@
         rState.dwell = 1;
         state.ringAngles[idx] = state.targetBearings[idx];
         state.springPositions[idx].rest = 0;
-        state.springPositions[idx].velocity = 5.0;
+        if (!state.reducedMotion) {
+          state.springPositions[idx].velocity = 5.0;
+        }
 
         const baseScore = 120 * state.currentLevel;
         const accuracyBonus = Math.round(120 * accuracyRatio * state.currentLevel);
@@ -1570,21 +1721,19 @@
         const r = layout.ringRadii[idx];
         const lx = layout.centerX + Math.cos(state.targetBearings[idx]) * r;
         const ly = layout.centerY + Math.sin(state.targetBearings[idx]) * r;
-        spawnBurst(lx, ly, PALETTE.tealBright, 16, 155);
-        const tag = accuracyRatio >= 0.8 ? `PRECISION +${lockScore}` : `LOCKED +${lockScore}`;
+        spawnBurst(lx, ly, PALETTE.tealBright, 14, 145);
+        const tag = accuracyRatio >= 0.8 ? `✓ PRECISION +${lockScore}` : `✓ LOCKED +${lockScore}`;
         addFloatingText(lx, ly - 10, tag, PALETTE.tealBright);
       }
 
-      state.flashAlpha = 0.2;
-      state.flashColor = PALETTE.tealBright;
-      state.screenShake = Math.max(state.screenShake, 4);
+      triggerVisualShakeAndFlash(4, 0.18, PALETTE.tealBright);
       playSound("ring_lock");
 
       if (alignedIndices.length > 1) {
         addFloatingText(
           layout.centerX,
           layout.centerY - layout.hubRadius * 1.6,
-          `MULTI-LOCK +${totalAwarded}`,
+          `✓ MULTI-LOCK +${totalAwarded}`,
           PALETTE.brassBright
         );
       }
@@ -1603,16 +1752,14 @@
       return;
     }
 
-    // Escapement release rejected: apply penalty & clear feedback.
+    // Escapement release rejected: apply penalty & non-audio warning feedback.
     state.collisionCooldowns.release = 0.45;
     state.triangulationState.rejectedTimer = 0.85;
-    state.screenShake = Math.max(state.screenShake, 8);
-    state.flashAlpha = 0.22;
-    state.flashColor = PALETTE.cinder;
+    triggerVisualShakeAndFlash(8, 0.2, PALETTE.cinder);
     state.levelStats.failedReleases += 1;
 
     const activeIdx = state.activeRingIndex;
-    if (state.springPositions[activeIdx]) {
+    if (!state.reducedMotion && state.springPositions[activeIdx]) {
       state.springPositions[activeIdx].velocity -= 6.5;
     }
     const activeState = state.alignmentState.rings[activeIdx];
@@ -1625,9 +1772,11 @@
     const rx = layout.centerX + Math.cos(state.ringAngles[activeIdx] || 0) * activeR;
     const ry = layout.centerY + Math.sin(state.ringAngles[activeIdx] || 0) * activeR;
     spawnBurst(rx, ry, PALETTE.cinder, 12, 130);
+    const penalty = 40 * state.currentLevel;
+    showWarningBanner(`✕ RELEASE REJECTED (-${penalty}): ALIGN RING FIRST`, "alert", 2.0);
     applyScorePenalty(
-      40 * state.currentLevel,
-      "RELEASE REJECTED",
+      penalty,
+      "✕ REJECTED",
       layout.centerX,
       layout.centerY - layout.hubRadius * 1.6
     );
@@ -1640,7 +1789,12 @@
     const tideFactor = state.calmTimer > 0 ? 0.25 : 1;
     const tideWave = Math.sin(state.waterPhase) * cfg.waterTorque * tideFactor;
 
-    if (state.keys.left || state.keys.right) {
+    const inputDir =
+      state.keys.touchDir !== 0
+        ? state.keys.touchDir
+        : (state.keys.right ? 1 : 0) - (state.keys.left ? 1 : 0);
+
+    if (inputDir !== 0) {
       state.keys.holdTime += dt;
       const idx = state.activeRingIndex;
       if (state.alignmentState.rings[idx] && !state.alignmentState.rings[idx].locked) {
@@ -1653,9 +1807,10 @@
             ? 0.42
             : Math.min(3.4, 1.55 + state.keys.holdTime * 3.8);
           const speed = baseSpeed * access.factor;
-          const dir = (state.keys.right ? 1 : 0) - (state.keys.left ? 1 : 0);
-          state.ringAngles[idx] = normalizeAngle(state.ringAngles[idx] + dir * speed * dt);
-          state.waterSystem.leverAngle = dir * 0.34;
+          state.ringAngles[idx] = normalizeAngle(state.ringAngles[idx] + inputDir * speed * dt);
+          if (!state.reducedMotion) {
+            state.waterSystem.leverAngle = inputDir * 0.34;
+          }
         }
       }
     } else {
@@ -1727,7 +1882,7 @@
 
     for (let i = state.entities.length - 1; i >= 0; i -= 1) {
       const entity = state.entities[i];
-      entity.spin += dt * 3.2;
+      entity.spin += dt * (state.reducedMotion ? 0.8 : 3.2);
       entity.hitCooldown = Math.max(0, entity.hitCooldown - dt);
 
       if (entity.kind === ENTITY_KIND.MAINSPRING_COIL) {
@@ -1760,10 +1915,10 @@
               state.score += 60;
               state.timeUntilDawn = Math.min(state.dawnDuration, state.timeUntilDawn + 2.5);
               state.pulseCharge = Math.min(100, state.pulseCharge + 18);
-              state.springPositions[rIdx].velocity += 2.2;
+              if (!state.reducedMotion) state.springPositions[rIdx].velocity += 2.2;
               spawnBurst(pos.x, pos.y, PALETTE.tealBright, 12, 130);
               spawnImpactEffect(pos.x, pos.y, PALETTE.tealBright, 0.9);
-              addFloatingText(pos.x, pos.y, "+2.5s DAWN", PALETTE.tealBright);
+              addFloatingText(pos.x, pos.y, "★ +2.5s DAWN", PALETTE.tealBright);
               playSound("bearing_collect");
               syncHUD();
               state.entities.splice(i, 1);
@@ -1777,7 +1932,7 @@
               (nearPointer || nearTargetSocket)
             ) {
               state.score += 25;
-              state.springPositions[rIdx].velocity -= 2.8;
+              if (!state.reducedMotion) state.springPositions[rIdx].velocity -= 2.8;
               entity.hitCooldown = 0.5;
               spawnBurst(pos.x, pos.y, PALETTE.brassBright, 10, 120);
               spawnImpactEffect(pos.x, pos.y, PALETTE.brassBright, 0.85);
@@ -1802,19 +1957,19 @@
               ringState.inZone = false;
               ringState.error = angleDiff(state.ringAngles[rIdx], state.targetBearings[rIdx]);
               state.springPositions[rIdx].rest = 0;
-              state.springPositions[rIdx].velocity -= 7.2;
+              if (!state.reducedMotion) state.springPositions[rIdx].velocity -= 7.2;
 
               state.collisionCooldowns.ringBump[rIdx] = 0.75;
               entity.hitCooldown = 0.55;
               state.levelStats.impactsTaken += 1;
-              state.screenShake = Math.max(state.screenShake, 6.5);
-              state.flashAlpha = Math.max(state.flashAlpha, 0.16);
-              state.flashColor = PALETTE.cinderGlow;
+              triggerVisualShakeAndFlash(6.5, 0.16, PALETTE.cinderGlow);
 
               recomputeAlignmentSummary();
               spawnBurst(pos.x, pos.y, PALETTE.cinderGlow, 14, 150);
               spawnImpactEffect(pos.x, pos.y, PALETTE.cinderGlow, 1.15);
-              applyScorePenalty(60 * state.currentLevel, "COIL IMPACT", pos.x, pos.y);
+              const penalty = 60 * state.currentLevel;
+              showWarningBanner(`⚠ COIL IMPACT (-${penalty}): R${rIdx + 1} KNOCKED OFF`, "alert", 2.2);
+              applyScorePenalty(penalty, "⚠ COIL IMPACT", pos.x, pos.y);
               playSound("spring_bump");
               syncHUD();
               state.entities.splice(i, 1);
@@ -1831,17 +1986,23 @@
           state.integrity = Math.max(0, state.integrity - 1);
           state.collisionCooldowns.damage = 0.9;
           state.levelStats.impactsTaken += 1;
-          state.screenShake = 11;
-          state.flashAlpha = 0.28;
-          state.flashColor = PALETTE.cinder;
-          for (let s = 0; s < state.springPositions.length; s += 1) {
-            state.springPositions[s].velocity -= 3.6;
+          triggerVisualShakeAndFlash(11, 0.25, PALETTE.cinder);
+          if (!state.reducedMotion) {
+            for (let s = 0; s < state.springPositions.length; s += 1) {
+              state.springPositions[s].velocity -= 3.6;
+            }
           }
-          spawnBurst(pos.x, pos.y, PALETTE.cinder, 18, 175);
+          spawnBurst(pos.x, pos.y, PALETTE.cinder, 16, 165);
           spawnImpactEffect(layout.centerX, layout.centerY, PALETTE.cinder, 1.35);
+          const penalty = 100 * state.currentLevel;
+          showWarningBanner(
+            `⚠ SEAL CRACKED (${state.integrity}/${MAX_INTEGRITY} LEFT) -${penalty}`,
+            "alert",
+            2.6
+          );
           applyScorePenalty(
-            100 * state.currentLevel,
-            "SEAL CRACKED",
+            penalty,
+            "⚠ SEAL CRACKED",
             layout.centerX,
             layout.centerY - layout.hubRadius * 1.4
           );
@@ -1884,7 +2045,9 @@
 
     for (let i = state.floatingTexts.length - 1; i >= 0; i -= 1) {
       const ft = state.floatingTexts[i];
-      ft.y -= 28 * dt;
+      if (!state.reducedMotion) {
+        ft.y -= 24 * dt;
+      }
       ft.life -= dt;
       if (ft.life <= 0) {
         state.floatingTexts.splice(i, 1);
@@ -1949,18 +2112,20 @@
     ws.leverSubmerged = isNowSubmerged;
 
     if (!wasSubmerged && isNowSubmerged) {
+      showWarningBanner(`▼ LEVER SUBMERGED: ${cfg.submergedLabel}`, "tide", 2.6);
       addFloatingText(
         layout.centerX,
         getLowerLeverY() - 18,
-        `LEVER SUBMERGED: ${cfg.submergedLabel}`,
+        `▼ SUBMERGED: ${cfg.submergedLabel}`,
         PALETTE.tealBright
       );
       playSound("spring_bump");
     } else if (wasSubmerged && !isNowSubmerged) {
+      showWarningBanner("▲ LOWER LEVER EXPOSED — NORMAL CONTROL", "tide", 1.8);
       addFloatingText(
         layout.centerX,
         getLowerLeverY() - 18,
-        "LEVER EXPOSED",
+        "▲ LEVER EXPOSED",
         PALETTE.brassBright
       );
     }
@@ -1971,13 +2136,14 @@
       return;
     }
 
-    const idleMotion = state.mode === GAME_STATE.ACTIVE_LEVEL ? 1 : 0.35;
+    const motionScale = state.reducedMotion ? 0.25 : 1;
+    const idleMotion = (state.mode === GAME_STATE.ACTIVE_LEVEL ? 1 : 0.35) * motionScale;
     state.gearClock += dt * idleMotion;
-    state.escapementPhase += dt * (state.mode === GAME_STATE.ACTIVE_LEVEL ? 2.8 : 1.1);
+    state.escapementPhase += dt * (state.mode === GAME_STATE.ACTIVE_LEVEL ? 2.8 : 1.1) * motionScale;
     state.outerRingAngle += dt * 0.08 * idleMotion;
 
     if (state.mode !== GAME_STATE.ACTIVE_LEVEL) {
-      state.hubSpinAngle += dt * 0.45;
+      state.hubSpinAngle += dt * 0.45 * motionScale;
       updateSprings(dt);
       updateParticles(dt);
       return;
@@ -1985,7 +2151,7 @@
 
     state.elapsedTime += dt;
     state.timeUntilDawn = Math.max(0, state.timeUntilDawn - dt);
-    state.hubSpinAngle += dt * (0.85 + state.alignmentState.lockedCount * 0.4);
+    state.hubSpinAngle += dt * (0.85 + state.alignmentState.lockedCount * 0.4) * motionScale;
     state.pulseCharge = Math.min(100, state.pulseCharge + dt * 4.5);
 
     if (state.calmTimer > 0) {
@@ -2063,7 +2229,9 @@
 
     for (let i = 0; i < state.stars.length; i += 1) {
       const star = state.stars[i];
-      const twinkle = 0.5 + 0.5 * Math.sin(timeSec * star.twinkleSpeed + star.phase);
+      const twinkle = state.reducedMotion
+        ? 0.85
+        : 0.5 + 0.5 * Math.sin(timeSec * star.twinkleSpeed + star.phase);
       ctx.globalAlpha = star.alpha * twinkle;
       ctx.fillStyle = PALETTE.enamelIvory;
       ctx.beginPath();
@@ -2203,7 +2371,7 @@
 
     const pivotX = cx;
     const pivotY = cy - wheelR * 1.02;
-    const palletRock = Math.sin(state.escapementPhase * Math.PI) * 0.26;
+    const palletRock = state.reducedMotion ? 0 : Math.sin(state.escapementPhase * Math.PI) * 0.26;
 
     ctx.save();
     ctx.translate(pivotX, pivotY);
@@ -2319,7 +2487,9 @@
       const s = state.stars[i];
       const sx = cx + (s.xNorm - 0.5) * R * 1.9;
       const sy = cy + (s.yNorm - 0.5) * R * 1.9;
-      const twinkle = 0.4 + 0.6 * Math.sin(timeSec * s.twinkleSpeed + s.phase);
+      const twinkle = state.reducedMotion
+        ? 0.8
+        : 0.4 + 0.6 * Math.sin(timeSec * s.twinkleSpeed + s.phase);
       ctx.globalAlpha = s.alpha * twinkle * 0.9;
       ctx.fillStyle = PALETTE.enamelIvory;
       ctx.beginPath();
@@ -2407,17 +2577,32 @@
     const R = layout.dialRadius;
     const armHalf = R * 0.19;
     const submerged = state.waterSystem.leverSubmerged;
+    const cfg = getLevelConfig(state.currentLevel);
 
     ctx.save();
     ctx.translate(cx, leverY);
 
     ctx.beginPath();
-    ctx.roundRect(-armHalf * 1.15, -R * 0.045, armHalf * 2.3, R * 0.09, R * 0.03);
-    ctx.fillStyle = "rgba(15, 21, 32, 0.85)";
+    ctx.roundRect(-armHalf * 1.18, -R * 0.048, armHalf * 2.36, R * 0.096, R * 0.03);
+    ctx.fillStyle = "rgba(10, 16, 28, 0.9)";
     ctx.fill();
-    ctx.strokeStyle = submerged ? PALETTE.tealMid : PALETTE.brassMid;
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = submerged ? PALETTE.tealBright : PALETTE.brassMid;
+    ctx.lineWidth = submerged ? 2 : 1.4;
     ctx.stroke();
+
+    // Non-color diagonal lock hatch bars + bubble circles when submerged
+    if (submerged) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(94, 234, 212, 0.55)";
+      ctx.lineWidth = 1.4;
+      for (let bx = -armHalf * 0.85; bx <= armHalf * 0.85; bx += armHalf * 0.42) {
+        ctx.beginPath();
+        ctx.moveTo(bx - 5, -R * 0.035);
+        ctx.lineTo(bx + 5, R * 0.035);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     ctx.save();
     ctx.rotate(state.waterSystem.leverAngle);
@@ -2443,10 +2628,23 @@
     ctx.fillStyle = submerged ? PALETTE.tealBright : PALETTE.enamelIvory;
     ctx.fill();
 
-    ctx.font = `700 ${Math.max(9, Math.round(R * 0.048))}px system-ui, -apple-system, sans-serif`;
+    // High-contrast label pill right below lever
+    const labelText = submerged
+      ? cfg.submergedEffect === "SLOW_ROTATION"
+        ? "▼ SUBMERGED [SLOWED]"
+        : "▼ SUBMERGED [JAMMED]"
+      : "▲ LOWER LEVER [CLEAR]";
+    const fontSize = Math.max(10, Math.round(R * 0.048));
+    ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+    const textW = ctx.measureText(labelText).width + 12;
+    ctx.fillStyle = "rgba(9, 16, 28, 0.86)";
+    ctx.beginPath();
+    ctx.roundRect(-textW * 0.5, R * 0.056, textW, fontSize + 7, 6);
+    ctx.fill();
+
     ctx.textAlign = "center";
-    ctx.fillStyle = submerged ? PALETTE.tealBright : "rgba(229, 197, 121, 0.85)";
-    ctx.fillText(submerged ? "LEVER SUBMERGED" : "LOWER LEVER", 0, R * 0.095);
+    ctx.fillStyle = submerged ? PALETTE.tealBright : PALETTE.brassBright;
+    ctx.fillText(labelText, 0, R * 0.056 + fontSize + 1);
 
     ctx.restore();
   }
@@ -2457,7 +2655,7 @@
     const R = layout.dialRadius * 0.97;
 
     const surfaceY = getWaterlineY();
-    const waveAmp = R * (state.calmTimer > 0 ? 0.014 : 0.026);
+    const waveAmp = state.reducedMotion ? 0 : R * (state.calmTimer > 0 ? 0.014 : 0.026);
 
     ctx.beginPath();
     ctx.moveTo(cx - R, cy + R);
@@ -2485,7 +2683,7 @@
     ctx.closePath();
 
     const waterGrad = ctx.createLinearGradient(0, surfaceY - waveAmp, 0, cy + R);
-    waterGrad.addColorStop(0, "rgba(45, 212, 191, 0.26)");
+    waterGrad.addColorStop(0, "rgba(45, 212, 191, 0.28)");
     waterGrad.addColorStop(1, "rgba(15, 118, 110, 0.14)");
     ctx.fillStyle = waterGrad;
     ctx.fill();
@@ -2497,9 +2695,18 @@
       if (x === cx - R) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = state.calmTimer > 0 ? "rgba(94, 234, 212, 0.35)" : "rgba(94, 234, 212, 0.65)";
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = state.calmTimer > 0 ? "rgba(94, 234, 212, 0.45)" : "rgba(94, 234, 212, 0.78)";
+    ctx.lineWidth = 2;
     ctx.stroke();
+
+    // Explicit waterline marker text for Level 4 exposed vs submerged control routes
+    const cfg = getLevelConfig(state.currentLevel);
+    if (cfg.submergedEffect === "LOWER_ROUTE_LOCKED" && state.waterSystem.leverSubmerged) {
+      ctx.font = `700 ${Math.max(9, Math.round(R * 0.044))}px system-ui, -apple-system, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = PALETTE.tealBright;
+      ctx.fillText("▲ EXPOSED UPPER ROUTE ▲", cx, surfaceY - 8);
+    }
   }
 
   function drawSpringCoilBracket(radius, targetAngle, springOffset, locked) {
@@ -2548,11 +2755,11 @@
       ctx.lineTo(tx, ty);
       ctx.strokeStyle =
         state.triangulationState.rejectedTimer > 0 && i === state.activeRingIndex
-          ? "rgba(217, 83, 79, 0.55)"
+          ? "rgba(217, 83, 79, 0.6)"
           : inTol
-            ? "rgba(94, 234, 212, 0.42)"
+            ? "rgba(94, 234, 212, 0.48)"
             : "rgba(100, 116, 139, 0.16)";
-      ctx.lineWidth = inTol ? 1.6 : 1;
+      ctx.lineWidth = inTol ? 2 : 1;
       ctx.stroke();
 
       if (inTol) {
@@ -2571,9 +2778,9 @@
       }
       ctx.strokeStyle =
         state.triangulationState.allReady || state.triangulationState.successTimer > 0
-          ? "rgba(94, 234, 212, 0.72)"
-          : "rgba(229, 197, 121, 0.45)";
-      ctx.lineWidth = 1.6;
+          ? "rgba(94, 234, 212, 0.78)"
+          : "rgba(229, 197, 121, 0.5)";
+      ctx.lineWidth = 1.8;
       ctx.setLineDash([5, 4]);
       ctx.stroke();
       ctx.setLineDash([]);
@@ -2602,7 +2809,7 @@
       if (!locked) {
         ctx.beginPath();
         ctx.arc(0, 0, r, target - state.alignmentState.tolerance, target + state.alignmentState.tolerance);
-        ctx.strokeStyle = inZone ? "rgba(94, 234, 212, 0.7)" : "rgba(45, 212, 191, 0.28)";
+        ctx.strokeStyle = inZone ? "rgba(94, 234, 212, 0.72)" : "rgba(45, 212, 191, 0.32)";
         ctx.lineWidth = isSelected ? 7.5 : 5.5;
         ctx.stroke();
       }
@@ -2611,15 +2818,35 @@
       const ty = Math.sin(target) * r;
       drawSpringCoilBracket(r, target, spring.displacement, locked);
 
+      // Distinct octagonal target socket shape (not color alone)
+      const sockR = Math.max(8.5, layout.dialRadius * 0.048);
       ctx.beginPath();
-      ctx.arc(tx, ty, Math.max(8, layout.dialRadius * 0.046), 0, TAU);
+      for (let s = 0; s < 8; s += 1) {
+        const sa = (s / 8) * TAU + Math.PI / 8;
+        const sx = tx + Math.cos(sa) * sockR;
+        const sy = ty + Math.sin(sa) * sockR;
+        if (s === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.closePath();
       ctx.strokeStyle = locked
         ? PALETTE.tealBright
         : inZone
           ? PALETTE.brassBright
-          : "rgba(45, 212, 191, 0.72)";
+          : "rgba(45, 212, 191, 0.78)";
       ctx.lineWidth = locked || inZone ? 2.6 : 1.8;
       ctx.stroke();
+
+      // Explicit checkmark shape inside locked socket
+      if (locked) {
+        ctx.beginPath();
+        ctx.moveTo(tx - sockR * 0.45, ty);
+        ctx.lineTo(tx - sockR * 0.1, ty + sockR * 0.35);
+        ctx.lineTo(tx + sockR * 0.48, ty - sockR * 0.35);
+        ctx.strokeStyle = PALETTE.tealBright;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
 
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, TAU);
@@ -2645,7 +2872,7 @@
         ctx.arc(
           tx,
           ty,
-          Math.max(11, layout.dialRadius * 0.058),
+          Math.max(12, layout.dialRadius * 0.062),
           -Math.PI / 2,
           -Math.PI / 2 + ringState.dwell * TAU
         );
@@ -2654,23 +2881,30 @@
         ctx.stroke();
       }
 
+      // Diamond ring pointer shape (distinct from circular bearings and jagged hazards)
       const jx = Math.cos(angle) * r;
       const jy = Math.sin(angle) * r;
-      const jewelRadius = Math.max(6, layout.dialRadius * 0.033);
+      const ptrSize = Math.max(7, layout.dialRadius * 0.037);
 
       ctx.save();
+      ctx.translate(jx, jy);
+      ctx.rotate(angle);
       ctx.fillStyle = locked ? PALETTE.tealBright : isSelected ? PALETTE.enamelIvory : PALETTE.brassBright;
-      ctx.shadowColor = locked ? PALETTE.teal : PALETTE.brassBright;
-      ctx.shadowBlur = locked || isSelected ? 14 : 7;
+      ctx.strokeStyle = locked ? PALETTE.tealDark : PALETTE.brassPatina;
+      ctx.lineWidth = 1.6;
+      if (!state.reducedMotion) {
+        ctx.shadowColor = locked ? PALETTE.teal : PALETTE.brassBright;
+        ctx.shadowBlur = locked || isSelected ? 12 : 6;
+      }
       ctx.beginPath();
-      ctx.arc(jx, jy, jewelRadius, 0, TAU);
+      ctx.moveTo(ptrSize * 1.15, 0);
+      ctx.lineTo(0, ptrSize * 0.82);
+      ctx.lineTo(-ptrSize * 1.05, 0);
+      ctx.lineTo(0, -ptrSize * 0.82);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
       ctx.restore();
-
-      ctx.beginPath();
-      ctx.arc(jx, jy, jewelRadius * 0.52, 0, TAU);
-      ctx.fillStyle = locked ? PALETTE.tealDark : PALETTE.brassDark;
-      ctx.fill();
     }
 
     ctx.restore();
@@ -2699,7 +2933,7 @@
     ctx.fillStyle = PALETTE.steelDeep;
     ctx.fill();
 
-    const breathe = 1 + Math.sin(state.escapementPhase * Math.PI) * 0.08;
+    const breathe = state.reducedMotion ? 1 : 1 + Math.sin(state.escapementPhase * Math.PI) * 0.08;
     ctx.beginPath();
     const turns = 2.6;
     const steps = 44;
@@ -2744,8 +2978,10 @@
     ctx.beginPath();
     ctx.arc(0, 0, hr * 0.36, 0, TAU);
     ctx.fillStyle = coreGrad;
-    ctx.shadowColor = pulseReady ? PALETTE.teal : PALETTE.brassBright;
-    ctx.shadowBlur = pulseReady ? 16 : 9;
+    if (!state.reducedMotion) {
+      ctx.shadowColor = pulseReady ? PALETTE.teal : PALETTE.brassBright;
+      ctx.shadowBlur = pulseReady ? 16 : 9;
+    }
     ctx.fill();
     ctx.shadowBlur = 0;
 
@@ -2790,8 +3026,8 @@
     }
 
     ctx.strokeStyle = isTelegraphing
-      ? "rgba(242, 139, 115, 0.65)"
-      : "rgba(217, 83, 79, 0.28)";
+      ? "rgba(242, 139, 115, 0.7)"
+      : "rgba(217, 83, 79, 0.32)";
     ctx.lineWidth = isTelegraphing ? 2.2 : 1.4;
     ctx.setLineDash([4, 5]);
     ctx.stroke();
@@ -2799,48 +3035,73 @@
 
     for (let c = 0; c < crossings.length; c += 1) {
       const pt = crossings[c];
-      const cr = Math.max(4, layout.dialRadius * 0.018);
+      const cr = Math.max(4.5, layout.dialRadius * 0.02);
       ctx.beginPath();
-      ctx.moveTo(pt.x, pt.y - cr);
-      ctx.lineTo(pt.x + cr, pt.y);
-      ctx.lineTo(pt.x, pt.y + cr);
-      ctx.lineTo(pt.x - cr, pt.y);
-      ctx.closePath();
-      ctx.strokeStyle = isTelegraphing ? PALETTE.brassBright : "rgba(242, 139, 115, 0.5)";
-      ctx.lineWidth = 1.4;
+      ctx.moveTo(pt.x - cr, pt.y - cr);
+      ctx.lineTo(pt.x + cr, pt.y + cr);
+      ctx.moveTo(pt.x + cr, pt.y - cr);
+      ctx.lineTo(pt.x - cr, pt.y + cr);
+      ctx.strokeStyle = isTelegraphing ? PALETTE.brassBright : "rgba(242, 139, 115, 0.65)";
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     }
 
     if (isTelegraphing) {
       const pos = getEntityScreenPos(entity);
       const progress = 1 - entity.telegraphTimer / Math.max(0.01, entity.telegraphDuration);
-      const ringR = Math.max(10, layout.dialRadius * (0.09 - progress * 0.05));
+      const ringR = Math.max(12, layout.dialRadius * (0.09 - progress * 0.045));
       ctx.beginPath();
       ctx.arc(pos.x, pos.y, ringR, 0, TAU);
-      ctx.strokeStyle = `rgba(242, 139, 115, ${(0.35 + progress * 0.6).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(242, 139, 115, ${(0.4 + progress * 0.55).toFixed(3)})`;
       ctx.lineWidth = 2;
       ctx.stroke();
 
+      // Warning triangle + "!" glyph (shape + text, not color alone)
+      const triR = Math.max(9, layout.dialRadius * 0.04);
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y, Math.max(4, layout.dialRadius * 0.018), 0, TAU);
-      ctx.fillStyle = PALETTE.cinderGlow;
+      ctx.moveTo(pos.x, pos.y - triR);
+      ctx.lineTo(pos.x + triR * 0.9, pos.y + triR * 0.75);
+      ctx.lineTo(pos.x - triR * 0.9, pos.y + triR * 0.75);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(15, 21, 32, 0.9)";
       ctx.fill();
+      ctx.strokeStyle = PALETTE.cinderGlow;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.fillStyle = PALETTE.cinderGlow;
+      ctx.font = `700 ${Math.max(10, Math.round(triR * 1.1))}px system-ui, -apple-system, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("!", pos.x, pos.y + triR * 0.2);
+      ctx.textBaseline = "alphabetic";
     }
 
     ctx.restore();
   }
 
   function drawMainspringCoilSprite(entity, pos, radius) {
-    const pulse = 1 + 0.14 * Math.sin(entity.age * 9 + entity.spin);
+    const pulse = state.reducedMotion ? 1 : 1 + 0.14 * Math.sin(entity.age * 9 + entity.spin);
 
     ctx.save();
     ctx.translate(pos.x, pos.y);
     ctx.rotate(entity.spin);
 
+    // Jagged serrated hazard silhouette (distinct from smooth starlight bearings)
+    const spikes = 8;
     ctx.beginPath();
-    ctx.arc(0, 0, radius * 1.15, 0, TAU);
-    ctx.fillStyle = "rgba(217, 83, 79, 0.16)";
+    for (let s = 0; s < spikes * 2; s += 1) {
+      const r = s % 2 === 0 ? radius * 1.28 : radius * 0.88;
+      const a = (s / (spikes * 2)) * TAU;
+      if (s === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "rgba(153, 27, 27, 0.36)";
+    ctx.strokeStyle = "rgba(242, 139, 115, 0.72)";
+    ctx.lineWidth = 1.2;
     ctx.fill();
+    ctx.stroke();
 
     const turns = 2.6;
     const steps = 38;
@@ -2857,8 +3118,10 @@
     ctx.strokeStyle = PALETTE.cinderGlow;
     ctx.lineWidth = Math.max(2, radius * 0.22);
     ctx.lineCap = "round";
-    ctx.shadowColor = "rgba(217, 83, 79, 0.85)";
-    ctx.shadowBlur = 10;
+    if (!state.reducedMotion) {
+      ctx.shadowColor = "rgba(217, 83, 79, 0.85)";
+      ctx.shadowBlur = 10;
+    }
     ctx.stroke();
 
     ctx.shadowBlur = 0;
@@ -2893,12 +3156,26 @@
         grad.addColorStop(0, PALETTE.enamelIvory);
         grad.addColorStop(0.45, PALETTE.tealBright);
         grad.addColorStop(1, PALETTE.tealDark);
-        ctx.shadowColor = "rgba(45, 212, 191, 0.85)";
-        ctx.shadowBlur = 12;
+        if (!state.reducedMotion) {
+          ctx.shadowColor = "rgba(45, 212, 191, 0.85)";
+          ctx.shadowBlur = 12;
+        }
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(0, 0, radius * 0.9, 0, TAU);
+        ctx.arc(0, 0, radius * 0.86, 0, TAU);
         ctx.fill();
+
+        // 4-point star emblem inside helpful starlight bearings
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = PALETTE.enamelIvory;
+        ctx.lineWidth = 1.6;
+        const arm = radius * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(-arm, 0);
+        ctx.lineTo(arm, 0);
+        ctx.moveTo(0, -arm);
+        ctx.lineTo(0, arm);
+        ctx.stroke();
         ctx.restore();
       }
     }
@@ -2942,13 +3219,21 @@
     ctx.textAlign = "center";
     for (let i = 0; i < state.floatingTexts.length; i += 1) {
       const ft = state.floatingTexts[i];
-      ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+      const alpha = Math.max(0, ft.life / ft.maxLife);
+      const pillW = ctx.measureText(ft.text).width + 14;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = "rgba(9, 16, 28, 0.88)";
+      ctx.beginPath();
+      ctx.roundRect(ft.x - pillW * 0.5, ft.y - 14, pillW, 20, 7);
+      ctx.fill();
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
 
-    if (state.flashAlpha > 0) {
+    if (state.flashAlpha > 0 && !state.reducedMotion) {
       ctx.save();
       ctx.globalAlpha = state.flashAlpha;
       ctx.fillStyle = state.flashColor;
@@ -2961,7 +3246,7 @@
     ctx.save();
     ctx.setTransform(layout.dpr, 0, 0, layout.dpr, 0, 0);
 
-    if (state.screenShake > 0.2) {
+    if (state.screenShake > 0.2 && !state.reducedMotion) {
       const sx = (Math.random() - 0.5) * state.screenShake;
       const sy = (Math.random() - 0.5) * state.screenShake;
       ctx.translate(sx, sy);
@@ -2999,6 +3284,21 @@
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
 
+    if (reducedMotionQuery) {
+      const onMotionChange = (event) => {
+        state.reducedMotion = Boolean(event.matches);
+        if (state.reducedMotion) {
+          state.screenShake = 0;
+          state.flashAlpha = 0;
+        }
+      };
+      if (typeof reducedMotionQuery.addEventListener === "function") {
+        reducedMotionQuery.addEventListener("change", onMotionChange);
+      } else if (typeof reducedMotionQuery.addListener === "function") {
+        reducedMotionQuery.addListener(onMotionChange);
+      }
+    }
+
     canvas.addEventListener("pointerdown", handlePointerDown);
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
@@ -3013,10 +3313,19 @@
     dom.btnRestart.addEventListener("click", restartGame);
     dom.btnPlayAgain.addEventListener("click", restartGame);
     dom.btnPause.addEventListener("click", togglePause);
+    dom.btnRestartHud.addEventListener("click", restartGame);
     dom.btnMute.addEventListener("click", toggleMute);
     dom.btnPrecision.addEventListener("click", togglePrecisionMode);
     dom.btnRelease.addEventListener("click", attemptEscapementRelease);
     dom.btnPulse.addEventListener("click", triggerChronoPulse);
+
+    dom.btnNextRing.addEventListener("click", () => {
+      if (!isGameplayInputActive()) return;
+      selectRing(state.activeRingIndex + 1);
+      syncHUD();
+    });
+    bindTouchTurnButton(dom.btnRotateCCW, -1);
+    bindTouchTurnButton(dom.btnRotateCW, 1);
   }
 
   function initGame() {

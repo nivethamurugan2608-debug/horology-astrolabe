@@ -13,6 +13,7 @@ Open `index.html` in a modern browser, then select **Wind the Astrolabe**.
 - `Q` / `E`: rotate the selected ring precisely.
 - `Shift` or `F`: toggle fine/fast rotation.
 - `1`–`4`: select a ring directly.
+- `Home` / `End`: select the first/last ring.
 - `Space` or `Enter`: release the escapement.
 - `C`: trigger Chrono-Pulse when fully charged.
 - `P` or `Escape`: pause/resume.

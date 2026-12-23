@@ -1337,12 +1337,14 @@
       event.preventDefault();
       selectRing(state.activeRingIndex + 1);
       syncHUD();
-    } else if (key >= "1" && key <= "4") {
-      const idx = Number(key) - 1;
-      if (idx < state.ringAngles.length) {
-        selectRing(idx);
-        syncHUD();
-      }
+    } else if (key === "home") {
+      event.preventDefault();
+      selectRing(0);
+      syncHUD();
+    } else if (key === "end") {
+      event.preventDefault();
+      selectRing(state.ringAngles.length - 1);
+      syncHUD();
     } else if (key === " " || event.code === "Space" || key === "enter") {
       if (document.activeElement && document.activeElement.tagName === "BUTTON") {
         return;
@@ -1817,7 +1819,7 @@
       }
     } else {
       state.keys.holdTime = 0;
-    }
+       }
 
     let inToleranceCount = 0;
 
@@ -2407,7 +2409,6 @@
     ctx.fill();
 
     ctx.restore();
-    ctx.restore();
   }
 
   function drawPocketwatchCasing(timeSec) {
@@ -2569,7 +2570,6 @@
       ctx.stroke();
     }
 
-    ctx.restore();
     ctx.restore();
   }
 
@@ -3110,7 +3110,7 @@
     ctx.beginPath();
     for (let s = 0; s <= steps; s += 1) {
       const t = s / steps;
-      const a = t * turns * TAU;
+      const a = t * turns * TAU + state.hubSpinAngle * 0.5;
       const rr = radius * (0.2 + t * 0.85 * pulse);
       const px = Math.cos(a) * rr;
       const py = Math.sin(a) * rr;

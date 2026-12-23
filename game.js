@@ -1342,7 +1342,7 @@
       selectRing(0);
       syncHUD();
     } else if (key === "end") {
-      event.preventDefault();
+      event.preventEvent();
       selectRing(state.ringAngles.length - 1);
       syncHUD();
     } else if (key === " " || event.code === "Space" || key === "enter") {
@@ -1819,7 +1819,7 @@
       }
     } else {
       state.keys.holdTime = 0;
-       }
+             }
 
     let inToleranceCount = 0;
 
@@ -2349,6 +2349,7 @@
       const aRoot = ((i + 0.56) / toothCount) * TAU;
       if (i === 0) ctx.moveTo(Math.cos(a0) * wheelR * 0.68, Math.sin(a0) * wheelR * 0.68);
       else ctx.lineTo(Math.cos(a0) * wheelR * 0.68, Math.sin(a0) * wheelR * 0.68);
+
       ctx.lineTo(Math.cos(aTip) * wheelR, Math.sin(aTip) * wheelR);
       ctx.lineTo(Math.cos(aRoot) * wheelR * 0.68, Math.sin(aRoot) * wheelR * 0.68);
     }
@@ -2507,37 +2508,10 @@
     ctx.lineWidth = R * 0.14;
     ctx.stroke();
 
-    for (let i = 0; i < MOVEMENT_GEARS.length; i += 1) {
-      const g = MOVEMENT_GEARS[i];
-      drawGear(
-        cx + g.xNorm * R,
-        cy + g.yNorm * R,
-        g.radiusNorm * R,
-        g.teeth,
-        state.gearClock * g.ratio,
-        g.material
-      );
-    }
-
-    drawEscapementAssembly();
-    drawLowerLever();
-    drawWaterPhaseBasin();
-
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(cx, cy);
-
     ctx.beginPath();
-    ctx.arc(0, 0, R * 0.97, 0, TAU);
-    ctx.strokeStyle = "rgba(229, 197, 121, 0.55)";
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(0, 0, R * 0.89, 0, TAU);
+    ctx.arc(cx, cy, R * 0.89, 0, TAU);
     ctx.strokeStyle = "rgba(179, 136, 59, 0.35)";
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = R * 0.12;
     ctx.stroke();
 
     const tickCount = 60;

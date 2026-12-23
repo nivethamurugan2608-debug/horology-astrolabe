@@ -12,7 +12,15 @@
 
 <body>
   <main class="game-shell" aria-label="The Last Bearing Game">
-    <canvas id="gameCanvas" aria-label="Astrolabe game canvas"></canvas>
+    <canvas id="gameCanvas" aria-label="Astrolabe game canvas">
+      The interactive astrolabe requires a browser that supports HTML canvas.
+    </canvas>
+
+    <noscript>
+      <section class="noscript-message" role="alert">
+        JavaScript is required to play The Last Bearing.
+      </section>
+    </noscript>
 
     <header class="hud-bar" aria-live="polite">
       <div class="hud-group hud-left">

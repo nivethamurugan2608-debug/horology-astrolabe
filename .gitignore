@@ -1,0 +1,10 @@
+# Editor and operating-system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Debug and temporary files
+*.log
+*.tmp
+*.cache
